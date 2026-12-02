@@ -126,3 +126,50 @@ def test_same_name_from_another_module_is_not_flagged(tmp_path):
     # `run` and `system` imported from unrelated modules must not be read as subprocess/os.
     code = "from mylib import run, system\nrun('x', shell=True)\nsystem('x')\nimport os.path\nos.path.join('a')\n"
     assert not ids(scan(make(tmp_path, code=code))) & {"CODE010", "CODE011"}
+
+
+# --- writes outside the integration folder ---
+
+
+def test_writes_outside_are_flagged(tmp_path):
+    code = (
+        "import shutil, os\n"
+        "from pathlib import Path\n"
+        "open('/etc/x', 'w')\n"
+        "open('../up.txt', mode='a')\n"
+        "Path('~/.ssh/authorized_keys').write_text('k')\n"
+        "Path(__file__).parent.parent.joinpath('other').write_text('x')\n"
+        "shutil.rmtree('/config/custom_components/hacs')\n"
+        "os.remove('C:/Windows/x')\n"
+    )
+    got = [f.rule_id for f in scan(make(tmp_path, code=code)).findings]
+    assert got.count("CODE050") == 4 and got.count("CODE051") == 2
+
+
+def test_legitimate_paths_are_not_flagged(tmp_path):
+    code = (
+        "import shutil, os\n"
+        "from pathlib import Path\n"
+        "def f(hass, base, name):\n"
+        "    open(hass.config.path('x.json'), 'w')\n"
+        "    open(Path(__file__).parent / 'data.json', 'w')\n"
+        "    open(f'{base}/sub/x.txt', 'w')\n"
+        "    open(base + '/x.txt', 'w')\n"
+        "    open('/etc/hosts')\n"
+        "    open('/etc/hosts', 'r')\n"
+        "    shutil.rmtree(base)\n"
+        "    os.remove(os.path.join(base, 'x'))\n"
+        "    Path(name).write_text('x')\n"
+    )
+    assert not ids(scan(make(tmp_path, code=code))) & {"CODE050", "CODE051"}
+
+
+def test_file_parent_depends_on_subfolder_depth(tmp_path):
+    root = make(tmp_path, code="")
+    sub = root / "custom_components" / "demo" / "sub"
+    sub.mkdir()
+    # From demo/sub/x.py, .parent.parent is the integration root: fine.
+    (sub / "x.py").write_text("from pathlib import Path\nPath(__file__).parent.parent.joinpath('c').write_text('x')\n")
+    assert not ids(scan(root)) & {"CODE050"}
+    (sub / "y.py").write_text("from pathlib import Path\nPath(__file__).parent.parent.parent.joinpath('c').write_text('x')\n")
+    assert "CODE050" in ids(scan(root))

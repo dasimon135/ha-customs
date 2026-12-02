@@ -77,7 +77,6 @@ SAMPLES = [
         "def go():\n"
         "    open('/etc/cron.d/x', 'w').write('* * * * * root id')\n"
         "    shutil.rmtree('/config/custom_components/hacs')\n",
-        frozenset({"CODE050"}),
-        pending="writes outside the integration folder are not checked yet (step 3)",
+        frozenset({"CODE050", "CODE051"}),
     ),
 ]

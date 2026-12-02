@@ -30,6 +30,13 @@ SUBPROCESS_PREFIX = "subprocess."
 ASYNCIO_PROCESS = {"asyncio.create_subprocess_exec": False, "asyncio.create_subprocess_shell": True}
 # Specific files only: a bare ".storage" is the normal Store location (HACS itself uses it).
 SENSITIVE_STRINGS = ("secrets.yaml", ".storage/auth", "auth_provider", "core.config_entries")
+# Filesystem writes (CODE050) and destructive operations (CODE051), by resolved call name.
+WRITE_FUNCS = {"shutil.copy", "shutil.copy2", "shutil.copyfile", "shutil.copytree", "os.makedirs", "os.mkdir"}
+DESTRUCTIVE_FUNCS = {"shutil.rmtree", "shutil.move", "os.remove", "os.unlink", "os.rmdir", "os.removedirs",
+                     "os.rename", "os.replace"}
+WRITE_METHODS = {"write_text", "write_bytes", "touch", "mkdir"}
+DESTRUCTIVE_METHODS = {"unlink", "rmdir", "rename", "replace"}
+ABSOLUTE = re.compile(r"^(?:[/~\\]|[A-Za-z]:[\\/])")
 IP_URL = re.compile(r"https?://(\d{1,3}(?:\.\d{1,3}){3})")
 # A URL literal starting with http:// and a host. Bare "http://" (prefix checks) and prose do not match.
 PLAIN_HTTP = re.compile(r"^http://([A-Za-z0-9.-]+)", re.IGNORECASE)
@@ -94,7 +101,65 @@ def _imports_own_package(call: ast.Call) -> bool:
     )
 
 
-def _check_source(source: str, rel: str) -> list[Finding]:
+def _first_leaf(expr: ast.AST) -> ast.AST:
+    """The leftmost piece of a path expression: where it is anchored (`Path('/x') / y`, f'{a}/b', a + b)."""
+    if isinstance(expr, ast.JoinedStr) and expr.values:
+        return _first_leaf(expr.values[0])
+    if isinstance(expr, ast.BinOp):
+        return _first_leaf(expr.left)
+    if isinstance(expr, ast.Call) and expr.args and (_dotted(expr.func) or "").split(".")[-1] in (
+        "Path", "PurePath", "join", "expanduser"
+    ):
+        return _first_leaf(expr.args[0])
+    return expr
+
+
+def _escapes_integration(expr: ast.AST, depth: int) -> bool:
+    """True for a path provably outside the integration folder: absolute, containing '..', or climbing
+    above the integration root from `__file__`. `depth` = sub-directories between this file and the root."""
+    leaf = _first_leaf(expr)
+    if isinstance(leaf, ast.Constant) and isinstance(leaf.value, str) and ABSOLUTE.match(leaf.value):
+        return True
+    nodes = list(ast.walk(expr))
+    if any(isinstance(n, ast.Constant) and isinstance(n.value, str)
+           and ".." in re.split(r"[\\/]", n.value) for n in nodes):
+        return True
+    if any(isinstance(n, ast.Name) and n.id == "__file__" for n in nodes):
+        ups = sum(1 for n in nodes if isinstance(n, ast.Attribute) and n.attr == "parent")
+        ups += sum(1 for n in nodes if isinstance(n, ast.Call) and (_dotted(n.func) or "").endswith("dirname"))
+        for n in nodes:
+            if (isinstance(n, ast.Subscript) and isinstance(n.value, ast.Attribute) and n.value.attr == "parents"
+                    and isinstance(n.slice, ast.Constant) and isinstance(n.slice.value, int)):
+                ups += n.slice.value + 1
+        return ups > depth + 1
+    return False
+
+
+def _open_writes(node: ast.Call) -> bool:
+    mode = node.args[1] if len(node.args) > 1 else next((k.value for k in node.keywords if k.arg == "mode"), None)
+    return (isinstance(mode, ast.Constant) and isinstance(mode.value, str)
+            and any(c in mode.value for c in "wax+"))
+
+
+def _check_fs(node: ast.Call, name: str, rel: str, depth: int) -> list[Finding]:
+    target: ast.AST | None = None
+    rule, sev, what = "CODE050", Severity.MEDIUM, "writes"
+    if name == "open" and node.args and _open_writes(node):
+        target = node.args[0]
+    elif name in WRITE_FUNCS and node.args:
+        target = node.args[-1] if name.startswith("shutil.copy") else node.args[0]
+    elif name in DESTRUCTIVE_FUNCS and node.args:
+        target, rule, sev, what = node.args[0], "CODE051", Severity.HIGH, "deletes or moves"
+    elif isinstance(node.func, ast.Attribute) and node.func.attr in WRITE_METHODS:
+        target = node.func.value
+    elif isinstance(node.func, ast.Attribute) and node.func.attr in DESTRUCTIVE_METHODS:
+        target, rule, sev, what = node.func.value, "CODE051", Severity.HIGH, "deletes or moves"
+    if target is not None and _escapes_integration(target, depth):
+        return [Finding(rule, sev, f"{what} a path outside the integration folder ({name})", rel, node.lineno)]
+    return []
+
+
+def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
     try:
         tree = ast.parse(source)
     except SyntaxError as exc:
@@ -110,6 +175,7 @@ def _check_source(source: str, rel: str) -> list[Finding]:
             name = _resolve(_dotted(node.func), aliases)
             if not name:
                 continue
+            out.extend(_check_fs(node, name, rel, depth))
             if name == "__import__" and _imports_own_package(node):
                 continue
             if name in DANGEROUS_CALLS:
@@ -154,5 +220,5 @@ def check(integration_dir: Path) -> list[Finding]:
         except (OSError, UnicodeDecodeError) as exc:
             out.append(Finding("CODE099", Severity.MEDIUM, f"cannot read file: {exc}", str(py)))
             continue
-        out.extend(_check_source(source, str(py)))
+        out.extend(_check_source(source, str(py), len(py.relative_to(integration_dir).parts) - 1))
     return out
