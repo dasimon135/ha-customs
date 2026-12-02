@@ -1,0 +1,24 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from .models import Report
+from .rules import ALL_RULES
+
+
+def find_integrations(root: Path) -> list[Path]:
+    """Accepts a repo root (with custom_components/), a custom_components dir, or one integration dir."""
+    if (root / "manifest.json").is_file():
+        return [root]
+    cc = root / "custom_components" if (root / "custom_components").is_dir() else root
+    return sorted(p for p in cc.iterdir() if p.is_dir() and not p.name.startswith((".", "__")))
+
+
+def scan(path: str | Path) -> Report:
+    root = Path(path)
+    report = Report(target=str(root))
+    integrations = find_integrations(root) if root.is_dir() else []
+    for integ in integrations:
+        for rule in ALL_RULES:
+            report.findings.extend(rule(integ))
+    return report
