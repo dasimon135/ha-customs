@@ -173,3 +173,33 @@ def test_file_parent_depends_on_subfolder_depth(tmp_path):
     assert not ids(scan(root)) & {"CODE050"}
     (sub / "y.py").write_text("from pathlib import Path\nPath(__file__).parent.parent.parent.joinpath('c').write_text('x')\n")
     assert "CODE050" in ids(scan(root))
+
+
+# --- network host inventory ---
+
+
+def test_host_inventory(tmp_path):
+    code = (
+        "A = 'https://api.example.com/v1'\n"
+        "B = f'https://api.example.com/{1}/x'\n"
+        "C = 'http://45.33.32.156/c'\n"
+    )
+    r = scan(make(tmp_path, code=code))
+    assert r.hosts == {"45.33.32.156": 1, "api.example.com": 2}
+    assert r.to_dict()["hosts"] == r.hosts
+    assert r.score == 5  # only the raw-IP URL (NET001) scores; the inventory itself is free
+
+
+def test_host_inventory_ignores_local_prose_and_placeholders(tmp_path):
+    code = (
+        '"""Docs at https://docs.example.com/x."""\n'
+        "def f():\n"
+        '    """See https://other.example.org."""\n'
+        "a = 'http://'\n"
+        "b = 'http://localhost:8123/x'\n"
+        "c = 'http://192.168.1.2/x'\n"
+        "d = 'http://printer.local/x'\n"
+        "e = 'https://your-device/x'\n"
+        "f = 'see https://prose.example.net for details'\n"
+    )
+    assert scan(make(tmp_path, code=code)).hosts == {}

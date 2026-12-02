@@ -37,6 +37,7 @@ DESTRUCTIVE_FUNCS = {"shutil.rmtree", "shutil.move", "os.remove", "os.unlink", "
 WRITE_METHODS = {"write_text", "write_bytes", "touch", "mkdir"}
 DESTRUCTIVE_METHODS = {"unlink", "rmdir", "rename", "replace"}
 ABSOLUTE = re.compile(r"^(?:[/~\\]|[A-Za-z]:[\\/])")
+URL_HOST = re.compile(r"^https?://([A-Za-z0-9.-]+)", re.IGNORECASE)
 IP_URL = re.compile(r"https?://(\d{1,3}(?:\.\d{1,3}){3})")
 # A URL literal starting with http:// and a host. Bare "http://" (prefix checks) and prose do not match.
 PLAIN_HTTP = re.compile(r"^http://([A-Za-z0-9.-]+)", re.IGNORECASE)
@@ -166,6 +167,11 @@ def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
         return [Finding("CODE000", Severity.MEDIUM, f"file does not parse: {exc.msg}", rel, exc.lineno)]
 
     aliases = _import_aliases(tree)
+    # Docstrings are prose, not network calls: leave them out of the host inventory.
+    docstrings = {
+        id(n.value) for n in ast.walk(tree)
+        if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str)
+    }
     out: list[Finding] = []
     has_b64_decode = False
     has_exec = False
@@ -198,6 +204,10 @@ def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
                 if s in val:
                     out.append(Finding("CODE030", Severity.HIGH,
                                        f"references sensitive HA path/data '{s}'", rel, node.lineno))
+            host_match = URL_HOST.match(val)
+            if host_match and id(node) not in docstrings and _is_public_hostname(host_match.group(1)):
+                out.append(Finding("NET010", Severity.INFO, f"contacts host {host_match.group(1).lower()}",
+                                   rel, node.lineno))
             ip = IP_URL.search(val)
             http = PLAIN_HTTP.match(val)
             if ip and _public_ip(ip.group(1)):

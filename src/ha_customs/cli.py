@@ -25,6 +25,8 @@ def main(argv: list[str] | None = None) -> int:
         for f in sorted(report.findings, key=lambda x: -x.severity):
             loc = f"{f.file}:{f.line}" if f.line else (f.file or "")
             print(f"  [{f.severity.name:<8}] {f.rule_id} {f.message}  {loc}")
+        if report.hosts:
+            print("  hosts named in the code: " + ", ".join(f"{h} (x{n})" for h, n in report.hosts.items()))
     if args.fail_above is not None and report.score > args.fail_above:
         return 1
     return 0

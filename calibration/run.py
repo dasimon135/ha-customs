@@ -64,7 +64,7 @@ def main() -> None:
                 d["file"] = Path(d["file"]).relative_to(dest).as_posix()
             findings.append(d)
             by_rule[f.rule_id].append((repo, d))
-        per_repo[repo] = {"integrations": len(integs), "py_files": n_py, "bucket": entry["bucket"], "stars": entry["stars"], "score": report.score,
+        per_repo[repo] = {"integrations": len(integs), "py_files": n_py, "bucket": entry["bucket"], "stars": entry["stars"], "score": report.score, "hosts": report.hosts,
                           "level": report.level, "findings": findings}
 
     # Table 1: rule x repos affected
@@ -82,6 +82,12 @@ def main() -> None:
     for repo, r in sorted(per_repo.items(), key=lambda kv: -kv[1]["score"]):
         top = ", ".join(f"{k}x{v}" for k, v in Counter(f["rule_id"] for f in r["findings"]).most_common(4))
         print(f"| {repo} | {r['bucket']} | {r['stars']} | {r['py_files']} | {r['score']} | {r['level']} | {top} |")
+
+    # Host inventory (NET010, free): who each integration names in URL literals
+    print("\n## Hosts named in code\n")
+    for repo, r in sorted(per_repo.items()):
+        if r["hosts"]:
+            print(f"- {repo}: " + ", ".join(f"{h} x{n}" for h, n in r["hosts"].items()))
 
     # Examples for false-positive review
     print("\n## Examples (for false-positive review)\n")

@@ -51,6 +51,16 @@ class Report:
         return min(100, sum(WEIGHTS[f.severity] for f in self.findings))
 
     @property
+    def hosts(self) -> dict[str, int]:
+        """Public hosts the code names in URL literals (NET010), with occurrence counts. Evidence, not a verdict."""
+        counts: dict[str, int] = {}
+        for f in self.findings:
+            if f.rule_id == "NET010":
+                host = f.message.removeprefix("contacts host ")
+                counts[host] = counts.get(host, 0) + 1
+        return dict(sorted(counts.items()))
+
+    @property
     def level(self) -> str:
         s = self.score
         if s >= 60:
@@ -64,5 +74,6 @@ class Report:
             "target": self.target,
             "score": self.score,
             "level": self.level,
+            "hosts": self.hosts,
             "findings": [f.to_dict() for f in self.findings],
         }
