@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -41,9 +42,16 @@ def main() -> None:
     ap.add_argument("--cache", default=".cache/corpus")
     ap.add_argument("--json", default=None)
     ap.add_argument("--online", action="store_true", help="also look up pinned requirements on osv.dev")
+    ap.add_argument("--health", action="store_true",
+                    help="add GitHub health signals (time-dependent: never part of the baseline)")
     ap.add_argument("--examples", type=int, default=3)
     args = ap.parse_args()
 
+    if args.health and not (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")):
+        # 60 unauthenticated requests an hour is not enough for 36 repos: borrow gh's token, in memory only.
+        tok = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True).stdout.strip()
+        if tok:
+            os.environ["GITHUB_TOKEN"] = tok
     corpus = json.load(open(args.corpus, encoding="utf-8"))["repos"]
     cache = Path(args.cache)
     per_repo: dict[str, dict] = {}
@@ -55,7 +63,7 @@ def main() -> None:
         if not fetch(repo, entry["sha"], dest):
             print(f"!! cannot fetch {repo}")
             continue
-        report = scan(dest, online=args.online)
+        report = scan(dest, online=args.online, github_repo=repo if args.health else None)
         integs = find_integrations(dest)
         n_py = sum(1 for i in integs for _ in i.rglob("*.py"))
         findings = []
@@ -65,7 +73,7 @@ def main() -> None:
                 d["file"] = Path(d["file"]).relative_to(dest).as_posix()
             findings.append(d)
             by_rule[f.rule_id].append((repo, d))
-        per_repo[repo] = {"integrations": len(integs), "py_files": n_py, "bucket": entry["bucket"], "stars": entry["stars"], "score": report.score, "hosts": report.hosts,
+        per_repo[repo] = {"integrations": len(integs), "py_files": n_py, "bucket": entry["bucket"], "stars": entry["stars"], "score": report.score, "hosts": report.hosts, "health": report.health,
                           "level": report.level, "findings": findings}
 
     # Table 1: rule x repos affected
@@ -89,6 +97,17 @@ def main() -> None:
     for repo, r in sorted(per_repo.items()):
         if r["hosts"]:
             print(f"- {repo}: " + ", ".join(f"{h} x{n}" for h, n in r["hosts"].items()))
+
+    if args.health:
+        print("\n## Health\n")
+        print("| repo | bucket | last commit | contributors | owner since | owner | release/tag | HA min | health findings |")
+        print("|---|---|---|---:|---|---|---|---|---|")
+        for repo, r in sorted(per_repo.items(), key=lambda kv: kv[1]["bucket"]):
+            h = r["health"] or {}
+            hf = ", ".join(f["rule_id"] + ":" + f["severity"][0] for f in r["findings"] if f["rule_id"].startswith("HEALTH"))
+            print(f"| {repo} | {r['bucket']} | {str(h.get('last_commit'))[:10]} | {h.get('contributors')} | "
+                  f"{str(h.get('owner_created'))[:10]} | {h.get('owner_type')} | "
+                  f"{'R' if h.get('has_release') else '-'}{'T' if h.get('has_tag') else '-'} | {h.get('ha_min')} | {hf} |")
 
     # Examples for false-positive review
     print("\n## Examples (for false-positive review)\n")

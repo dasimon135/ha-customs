@@ -44,6 +44,7 @@ class Finding:
 class Report:
     target: str
     findings: list[Finding] = field(default_factory=list)
+    health: dict | None = None  # raw GitHub facts when `--github` was used
 
     @property
     def score(self) -> int:
@@ -75,5 +76,6 @@ class Report:
             "score": self.score,
             "level": self.level,
             "hosts": self.hosts,
+            "health": self.health,
             "findings": [f.to_dict() for f in self.findings],
         }

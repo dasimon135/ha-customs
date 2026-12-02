@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from ha_customs import Severity, scan
 
 
@@ -238,3 +240,98 @@ def test_osv_failure_is_reported_not_silent(tmp_path):
 
     r = scan(make(tmp_path, {"requirements": ["foo==1"]}), online=True, osv_fetch=down)
     assert "DEP000" in ids(r) and "DEP001" not in ids(r) and r.score == 0
+
+
+# --- project health (GitHub API: the fetcher is injected, tests never touch the network) ---
+
+import base64 as _b64
+from datetime import UTC, datetime
+
+NOW = datetime(2026, 12, 2, tzinfo=UTC)
+
+
+def gh(**over):
+    """A fake GitHub: healthy by default, override pieces by URL suffix."""
+    data = {
+        "/repos/o/r": {"archived": False, "fork": False, "stargazers_count": 3, "pushed_at": "2026-11-30T00:00:00Z"},
+        "/repos/o/r/commits?per_page=1": [{"commit": {"committer": {"date": "2026-11-30T00:00:00Z"}}}],
+        "/repos/o/r/contributors?per_page=100": [{}, {}],
+        "/repos/o/r/releases?per_page=1": [{"tag_name": "v1"}],
+        "/repos/o/r/tags?per_page=1": [{"name": "v1"}],
+        "/users/o": {"type": "User", "created_at": "2018-01-01T00:00:00Z"},
+        "/repos/o/r/contents/hacs.json": {"content": _b64.b64encode(b'{"homeassistant": "2024.1.0"}').decode()},
+        "pypi.org/pypi/homeassistant/json": {"info": {"version": "2026.11.3"}},
+    }
+    data.update(over)
+
+    def fetch(url):
+        for suffix, value in data.items():
+            if url.endswith(suffix):
+                return value
+        raise AssertionError(f"unexpected URL {url}")
+
+    return fetch
+
+
+def health_ids(tmp_path, **over):
+    r = scan(make(tmp_path), github_repo="o/r", github_fetch=gh(**over), now=NOW)
+    return r, {f.rule_id for f in r.findings}
+
+
+def test_healthy_project_scores_zero(tmp_path):
+    r, got = health_ids(tmp_path)
+    assert not {i for i in got if i.startswith("HEALTH")} and r.score == 0
+    assert r.health["contributors"] == 2 and r.health["ha_min"] == "2024.1.0"
+    assert r.to_dict()["health"] == r.health
+
+
+def test_stale_archived_young_fork_and_untagged(tmp_path):
+    r, got = health_ids(
+        tmp_path,
+        **{
+            "/repos/o/r": {"archived": True, "fork": True, "stargazers_count": 0, "pushed_at": "2023-01-01T00:00:00Z"},
+            "/repos/o/r/commits?per_page=1": [{"commit": {"committer": {"date": "2023-01-01T00:00:00Z"}}}],
+            "/repos/o/r/contributors?per_page=100": [{}],
+            "/repos/o/r/releases?per_page=1": [],
+            "/repos/o/r/tags?per_page=1": [],
+            "/users/o": {"type": "User", "created_at": "2026-11-20T00:00:00Z"},
+        },
+    )
+    assert {"HEALTH001", "HEALTH002", "HEALTH003", "HEALTH004", "HEALTH005", "HEALTH006"} <= got
+    assert [f.severity for f in r.findings if f.rule_id == "HEALTH002"] == [Severity.MEDIUM]
+
+
+def test_staleness_and_age_boundaries(tmp_path):
+    # 400 days: LOW. 100-day-old account: LOW. Both just under the MEDIUM line.
+    r, _ = health_ids(
+        tmp_path,
+        **{
+            "/repos/o/r/commits?per_page=1": [{"commit": {"committer": {"date": "2025-10-28T00:00:00Z"}}}],
+            "/users/o": {"type": "User", "created_at": "2026-08-24T00:00:00Z"},
+        },
+    )
+    sev = {f.rule_id: f.severity for f in r.findings if f.rule_id.startswith("HEALTH")}
+    assert sev == {"HEALTH002": Severity.LOW, "HEALTH003": Severity.LOW}
+
+
+def test_ha_min_newer_than_current_is_flagged_but_older_is_not(tmp_path):
+    hacs = {"content": _b64.b64encode(b'{"homeassistant": "2027.1.0"}').decode()}
+    _, got = health_ids(tmp_path, **{"/repos/o/r/contents/hacs.json": hacs})
+    assert "HEALTH007" in got
+    _, got = health_ids(tmp_path / "b")  # fixture default: 2024.1.0 < 2026.11.3
+    assert "HEALTH007" not in got
+
+
+def test_github_failure_and_missing_repo_are_reported(tmp_path):
+    def down(url):
+        raise OSError("HTTP 403 rate limit")
+
+    r = scan(make(tmp_path), github_repo="o/r", github_fetch=down, now=NOW)
+    assert "HEALTH000" in ids(r) and r.score == 0
+    r2, got = health_ids(tmp_path / "b", **{"/repos/o/r": None})
+    assert "HEALTH000" in got and r2.score == 5  # a repo that does not exist is MEDIUM
+
+
+def test_bad_repo_string_is_rejected(tmp_path):
+    with pytest.raises(ValueError):
+        scan(make(tmp_path), github_repo="../../etc/passwd", github_fetch=gh(), now=NOW)

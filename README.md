@@ -11,7 +11,7 @@ risk score with the evidence behind it.
 
 Early (v0.1). Implemented: manifest checks, AST-based code checks with import-alias resolution,
 writes outside the integration folder, network host inventory, optional OSV dependency lookup,
-scoring, CLI.
+optional GitHub project-health signals, scoring, CLI.
 
 ## Usage
 
@@ -21,12 +21,17 @@ ha-customs scan path/to/repo                   # human-readable
 ha-customs scan path/to/repo --json            # machine-readable
 ha-customs scan path/to/repo --fail-above 24   # CI gate
 ha-customs scan path/to/repo --online          # also look up pinned requirements on osv.dev
+ha-customs scan path/to/repo --github OWNER/REPO   # also add project-health signals from GitHub
 pytest
 ```
 
 `--online` is opt-in. It sends package names and exact versions of `==`-pinned requirements to
 `api.osv.dev` in one request, nothing else. If the lookup fails it says so (`DEP000`); it never
 reports "no vulnerabilities" by default.
+
+`--github` calls `api.github.com` (about 8 requests per repository; set `GITHUB_TOKEN` to go past the
+60 an hour anonymous limit, the token is only sent to api.github.com) and `pypi.org` for the current
+Home Assistant version. The raw facts land in `health` in the JSON report.
 
 ## What it checks
 
@@ -43,6 +48,13 @@ reports "no vulnerabilities" by default.
 | NET001 / NET002 | URL with a public raw IP / plain HTTP to a public host | yes |
 | NET010 | public host named in a URL literal (the host inventory, `hosts` in the report) | info only |
 | DEP001 | pinned requirement with known vulnerabilities (`--online`) | yes |
+| HEALTH001 | repository archived (`--github`) | MEDIUM |
+| HEALTH002 | last commit more than 365 days ago (LOW) / 730 days (MEDIUM) | yes |
+| HEALTH003 | owner account younger than 180 days (LOW) / 30 days (MEDIUM) | yes |
+| HEALTH004 | no release and no tag | LOW |
+| HEALTH005 / HEALTH006 | single contributor / repository is a fork | info only |
+| HEALTH007 | `hacs.json` requires a Home Assistant newer than the current release | MEDIUM |
+| HEALTH000 | repository not found (MEDIUM), or the lookup failed so health is unknown (info) | |
 
 Import aliases (`import os as o`, `from subprocess import run as r`) are resolved per file.
 
@@ -54,6 +66,12 @@ Import aliases (`import os as o`, `from subprocess import run as r`) are resolve
   the root from `__file__`). `hass.config.path()` is Home Assistant's own mechanism and is not flagged.
 - The host inventory covers URL literals only, not hosts assembled in code or fetched at runtime.
 - OSV hits are reported at one fixed severity: the batch endpoint returns advisory ids, not severity.
+- Health describes how likely a problem is to go unnoticed, not whether there is one. Real
+  compatibility with the current Home Assistant cannot be established statically: `HEALTH007` only
+  catches a declared minimum that is too new. The staleness thresholds were never exercised: every
+  corpus repository had a commit within the last 8 months.
+- An organisation created recently for a new project (two corpus cases) scores LOW on account age.
+  That is weak evidence and is kept at one point.
 - Rules were calibrated on a 36-repository corpus (`calibration/`) containing **no known-malicious
   integration**. False positives are measured; detection is only exercised on hand-written samples
   (`tests/malicious_samples.py`).
@@ -66,17 +84,17 @@ integrations sampled from `hacs/default`, plus the maintainer's own six. It is t
 ```bash
 python calibration/run.py            # clone (shallow, read-only), scan, print tables
 python calibration/run.py --online   # same, with the OSV lookup
+python calibration/run.py --health   # same, with GitHub health (time-dependent, not in baseline.json)
 ```
 
 Cloned sources are only parsed with `ast`, never imported or executed.
 
 ## Roadmap
 
-1. Project health: last commit, maintainers, releases, HA version compatibility (GitHub API).
-2. **Diff between versions** (the most valuable check: compromises happen on updates).
-3. Optional LLM review of diffs (off by default, never lowers a score).
-4. Markdown and stable, versioned JSON output for a public registry.
-5. GitHub Action, then a thin Home Assistant integration.
+1. **Diff between versions** (the most valuable check: compromises happen on updates).
+2. Optional LLM review of diffs (off by default, never lowers a score).
+3. Markdown and stable, versioned JSON output for a public registry.
+4. GitHub Action, then a thin Home Assistant integration.
 
 ## Principles
 

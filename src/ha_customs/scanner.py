@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 
+from . import health
 from .models import Report
 from .rules import ALL_RULES, deps
 
@@ -14,7 +16,14 @@ def find_integrations(root: Path) -> list[Path]:
     return sorted(p for p in cc.iterdir() if p.is_dir() and not p.name.startswith((".", "__")))
 
 
-def scan(path: str | Path, online: bool = False, osv_fetch: deps.Fetcher | None = None) -> Report:
+def scan(
+    path: str | Path,
+    online: bool = False,
+    osv_fetch: deps.Fetcher | None = None,
+    github_repo: str | None = None,
+    github_fetch: health.Fetcher | None = None,
+    now: datetime | None = None,
+) -> Report:
     root = Path(path)
     report = Report(target=str(root))
     integrations = find_integrations(root) if root.is_dir() else []
@@ -23,4 +32,7 @@ def scan(path: str | Path, online: bool = False, osv_fetch: deps.Fetcher | None 
             report.findings.extend(rule(integ))
         if online:
             report.findings.extend(deps.check(integ, osv_fetch or deps.osv_fetch))
+    if github_repo:
+        found, report.health = health.collect(github_repo, github_fetch or health.github_fetch, now)
+        report.findings.extend(found)
     return report
