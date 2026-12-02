@@ -1,0 +1,216 @@
+{
+  "seed": 2026,
+  "source": "hacs/default integration",
+  "repos": [
+    {
+      "repo": "basnijholt/adaptive-lighting",
+      "stars": 3610,
+      "pushed_at": "2026-12-01T20:16:00Z",
+      "sha": "b2ca188df30cb51c5215bec7ef0686000e537efe",
+      "bucket": "popular"
+    },
+    {
+      "repo": "Tasshack/dreame-vacuum",
+      "stars": 2333,
+      "pushed_at": "2026-11-03T14:59:30Z",
+      "sha": "fec086caf064f2681e8bcc7be20a0d0ef54f444d",
+      "bucket": "popular"
+    },
+    {
+      "repo": "KartoffelToby/better_thermostat",
+      "stars": 1591,
+      "pushed_at": "2026-12-01T22:35:21Z",
+      "sha": "aed2036b3c6d90b4e1e6ea774f0f47852a05d25d",
+      "bucket": "popular"
+    },
+    {
+      "repo": "marq24/ha-evcc",
+      "stars": 833,
+      "pushed_at": "2026-11-30T06:28:38Z",
+      "sha": "3b7d9d216184a0c9d1fcab61c738a6cb611f8d41",
+      "bucket": "popular"
+    },
+    {
+      "repo": "snazzybean/roommind",
+      "stars": 653,
+      "pushed_at": "2026-11-29T21:53:41Z",
+      "sha": "a56683c0ef363f538fb459f14bbca23b1644abc6",
+      "bucket": "popular"
+    },
+    {
+      "repo": "AlexandrErohin/home-assistant-flightradar24",
+      "stars": 584,
+      "pushed_at": "2026-11-30T21:06:49Z",
+      "sha": "907b5fdf0dc86bfd5087601ed5495c71a7b35bb2",
+      "bucket": "popular"
+    },
+    {
+      "repo": "msp1974/ViewAssist_Companion_App",
+      "stars": 553,
+      "pushed_at": "2026-11-09T23:19:52Z",
+      "sha": "cf9214d7ab94da5c4644ad674d77673e4afeeb27",
+      "bucket": "popular"
+    },
+    {
+      "repo": "RobHofmann/HomeAssistant-GreeClimateComponent",
+      "stars": 537,
+      "pushed_at": "2026-12-02T00:38:40Z",
+      "sha": "b474f3db098f7c358f46cccc270b391c99e740f4",
+      "bucket": "popular"
+    },
+    {
+      "repo": "wills106/homeassistant-solax-modbus",
+      "stars": 536,
+      "pushed_at": "2026-11-14T11:42:04Z",
+      "sha": "4acd644e82c1405ea4aa99b678de239d55f2aaae",
+      "bucket": "popular"
+    },
+    {
+      "repo": "acosta290/fluvy",
+      "stars": 514,
+      "pushed_at": "2026-11-30T13:39:43Z",
+      "sha": "437821aa1254d5dcdfe51ceef4defea616a68bd1",
+      "bucket": "popular"
+    },
+    {
+      "repo": "nbogojevic/homeassistant-midea-air-appliances-lan",
+      "stars": 492,
+      "pushed_at": "2026-11-19T21:49:14Z",
+      "sha": "a42333ba5809037e9312f9c1766cb2ac4430edd7",
+      "bucket": "popular"
+    },
+    {
+      "repo": "hasscc/hass-edge-tts",
+      "stars": 491,
+      "pushed_at": "2026-10-20T12:21:50Z",
+      "sha": "9e1a6bc333b9b3d990134b2b238f74c948009ef0",
+      "bucket": "popular"
+    },
+    {
+      "repo": "binsentsu/home-assistant-solaredge-modbus",
+      "stars": 421,
+      "pushed_at": "2026-07-02T13:50:53Z",
+      "sha": "e6734e47584aab5bff3385a2896b505adc95115d",
+      "bucket": "popular"
+    },
+    {
+      "repo": "ualex73/monitor_docker",
+      "stars": 418,
+      "pushed_at": "2026-09-23T17:17:46Z",
+      "sha": "1b2a6314ccc289516d69f4d0aaad4b71f5a42cf1",
+      "bucket": "popular"
+    },
+    {
+      "repo": "pippyn/Home-Assistant-Sensor-Afvalbeheer",
+      "stars": 386,
+      "pushed_at": "2026-11-25T07:22:49Z",
+      "sha": "118ec138293e2aecfdbd5c25a2cc6c5d30ae6da2",
+      "bucket": "popular"
+    },
+    {
+      "repo": "yoali11/clockify",
+      "stars": 0,
+      "pushed_at": "2026-10-21T19:53:52Z",
+      "sha": "53efa42972a74318a62e7a0bac61243cf5dd188c",
+      "bucket": "obscure"
+    },
+    {
+      "repo": "Soprez/Vision-HA",
+      "stars": 0,
+      "pushed_at": "2026-11-22T12:33:16Z",
+      "sha": "ecbc941dfd542b882c01ec44e7496aea728fdbf4",
+      "bucket": "obscure"
+    },
+    {
+      "repo": "infernalK/ha-calendar-share",
+      "stars": 0,
+      "pushed_at": "2026-10-21T07:08:06Z",
+      "sha": "443bb01ba7a42a8cb18d515172f80e183769fca2",
+      "bucket": "obscure"
+    },
+    {
+      "repo": "yashijoe/ha-mensa-clarservice",
+      "stars": 0,
+      "pushed_at": "2026-04-24T13:58:52Z",
+      "sha": "e6a4864e43503710eb2d502f5426b0e5e04fd47f",
+      "bucket": "obscure"
+    },
+    {
+      "repo": "HerrHaseGermany/HA-Wallpanel",
+      "stars": 0,
+      "pushed_at": "2026-11-14T22:48:31Z",
+      "sha": "f2e69e6ff2ddc2e581e478374611ce5b77135271",
+      "bucket": "obscure"
+    },
+    {
+      "repo": "HarleyGaniere/cozy-control",
+      "stars": 0,
+      "pushed_at": "2026-11-25T22:03:47Z",
+      "sha": "b44d85a09c30c42257121e9cb7c850801861ecea",
+      "bucket": "obscure"
+    },
+    {
+      "repo": "dortizesquivel/dreame-vacuum-3d",
+      "stars": 0,
+      "pushed_at": "2026-12-01T11:14:34Z",
+      "sha": "5effd9c78739be331e017176f4314948e135b755",
+      "bucket": "obscure"
+    },
+    {
+      "repo": "zoic21/ha-imagelab",
+      "stars": 0,
+      "pushed_at": "2026-11-29T16:55:22Z",
+      "sha": "9e8243b1f11e8fff7676bf6e1a1cd61c8f4221da",
+      "bucket": "obscure"
+    },
+    {
+      "repo": "Derinbay-Labs/ha-blink-live",
+      "stars": 0,
+      "pushed_at": "2026-12-02T02:56:55Z",
+      "sha": "0c587d9cf682a2e22a58cf889ea05abd2f498e5e",
+      "bucket": "obscure"
+    },
+    {
+      "repo": "WeAreSmart-home/wesmart-garbage",
+      "stars": 0,
+      "pushed_at": "2026-07-07T06:47:58Z",
+      "sha": "d51b62e05c7a928901d69ac56ff417c3501e22da",
+      "bucket": "obscure"
+    },
+    {
+      "repo": "alfre/home-assistant-euskotren",
+      "stars": 0,
+      "pushed_at": "2026-11-25T15:24:36Z",
+      "sha": "8fbbcb0a943b90a3a155fee9fd352f6b3f99289c",
+      "bucket": "obscure"
+    },
+    {
+      "repo": "chitminthu/cardiff-bin-collections",
+      "stars": 0,
+      "pushed_at": "2026-10-19T10:33:37Z",
+      "sha": "86cba7f1fa771674cb580f30a075da7460418f36",
+      "bucket": "obscure"
+    },
+    {
+      "repo": "tadasburovas/HikvisionAlarmControl",
+      "stars": 0,
+      "pushed_at": "2026-11-28T17:03:06Z",
+      "sha": "84cf2ef3f83ad2f1e9a1dcfa0fe0355e0703c535",
+      "bucket": "obscure"
+    },
+    {
+      "repo": "gcarstoiu/gexis-player-homeassistant",
+      "stars": 0,
+      "pushed_at": "2026-11-21T15:04:01Z",
+      "sha": "5e097298f57134f0cb490eabe72a770bae41d534",
+      "bucket": "obscure"
+    },
+    {
+      "repo": "jasonjhofmann/sensoredlife-homeassistant",
+      "stars": 0,
+      "pushed_at": "2026-10-20T20:43:43Z",
+      "sha": "3e910203b2ec04d02672ca8d550fb1fe24c5c43f",
+      "bucket": "obscure"
+    }
+  ]
+}

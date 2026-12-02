@@ -43,7 +43,7 @@ def test_obfuscation_is_critical(tmp_path):
 
 
 def test_sensitive_paths_and_raw_ip(tmp_path):
-    code = "p = 'secrets.yaml'\nu = 'http://203.0.113.5/x'\n"
+    code = "p = 'secrets.yaml'\nu = 'http://45.33.32.156/x'\n"
     r = scan(make(tmp_path, code=code))
     assert {"CODE030", "NET001"} <= ids(r)
 
@@ -52,3 +52,61 @@ def test_missing_manifest(tmp_path):
     d = tmp_path / "custom_components" / "demo"
     d.mkdir(parents=True)
     assert "MAN001" in ids(scan(tmp_path))
+
+
+# --- calibration regressions (false positives and misses found on the real corpus) ---
+
+
+def test_asyncio_subprocess_is_flagged(tmp_path):
+    spawn = (
+        "import asyncio\n"
+        "async def f():\n"
+        "    await asyncio.create_subprocess_exec('ffmpeg', '-i', 'x')\n"
+    )
+    r = scan(make(tmp_path, code=spawn))
+    assert [f.severity for f in r.findings if f.rule_id == "CODE011"] == [Severity.MEDIUM]
+    shell = "import asyncio\nasync def f(c):\n    await asyncio.create_subprocess_shell(c)\n"
+    r = scan(make(tmp_path / "b", code=shell))
+    assert [f.severity for f in r.findings if f.rule_id == "CODE011"] == [Severity.HIGH]
+    # Negative: asyncio.sleep is not process spawning.
+    assert "CODE011" not in ids(scan(make(tmp_path / "c", code="import asyncio\nasyncio.sleep(1)\n")))
+
+
+def test_http_literals(tmp_path):
+    # Positive: cleartext to a public host.
+    assert "NET002" in ids(scan(make(tmp_path, code="u = 'http://api.example.com/v1'\n")))
+
+
+def test_http_placeholders_and_lan_are_not_flagged(tmp_path):
+    code = (
+        "a = 'http://'\n"
+        "b = 'http://your-device-ip:7070'\n"
+        "c = 'http://192.168.1.20/status'\n"
+        "d = 'http://printer.local/x'\n"
+        "e = 'One player, reached at `http://host:port`.'\n"
+        "f = 'http://localhost:8123'\n"
+    )
+    assert not ids(scan(make(tmp_path, code=code))) & {"NET001", "NET002"}
+
+
+def test_raw_ip_private_vs_public(tmp_path):
+    assert "NET001" in ids(scan(make(tmp_path, code="u = 'https://45.33.32.156/x'\n")))  # not private
+    assert "NET001" in ids(scan(make(tmp_path / "b", code="u = 'http://8.8.8.8/x'\n")))
+    assert "NET001" not in ids(scan(make(tmp_path / "c", code="u = 'http://10.0.0.5/x'\n")))
+
+
+def test_requirement_range_is_info_not_scored(tmp_path):
+    r = scan(make(tmp_path, {"requirements": ["foo>=1.2"]}))
+    assert "MAN012" in ids(r) and "MAN011" not in ids(r) and r.score == 0
+
+
+def test_requirement_without_constraint_is_low(tmp_path):
+    r = scan(make(tmp_path, {"requirements": ["foo"]}))
+    assert "MAN011" in ids(r) and r.score == 1
+
+
+def test_dynamic_import_of_own_package_is_ignored(tmp_path):
+    ok = "m = __import__(__package__ + '.sibling', fromlist=['x'])\n"
+    assert "CODE003" not in ids(scan(make(tmp_path, code=ok)))
+    bad = "m = __import__(name_from_network)\n"
+    assert "CODE003" in ids(scan(make(tmp_path / "b", code=bad)))

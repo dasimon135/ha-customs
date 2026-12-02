@@ -14,6 +14,11 @@ def _is_pinned(req: str) -> bool:
     return "==" in req
 
 
+def _has_constraint(req: str) -> bool:
+    """True when the requirement carries any version operator (a floor like `foo>=1.2` counts)."""
+    return any(op in req for op in ("==", ">=", "<=", "~=", ">", "<", "!="))
+
+
 def _is_vcs_or_url(req: str) -> bool:
     r = req.lower()
     return r.startswith(("git+", "http://", "https://")) or "@ git+" in r or "@ http" in r
@@ -38,9 +43,14 @@ def check(integration_dir: Path) -> list[Finding]:
         if _is_vcs_or_url(req):
             out.append(Finding("MAN010", Severity.HIGH,
                                f"requirement installed from a URL/VCS, not PyPI: {req}", rel))
+        elif not _has_constraint(req):
+            out.append(Finding("MAN011", Severity.LOW,
+                               f"requirement has no version constraint at all: {req}", rel))
         elif not _is_pinned(req):
-            out.append(Finding("MAN011", Severity.MEDIUM,
-                               f"requirement is not pinned with '==': {req}", rel))
+            # Calibration: a floor (`>=`) is the dominant convention among custom integrations,
+            # popular ones included. Kept as evidence, not scored.
+            out.append(Finding("MAN012", Severity.INFO,
+                               f"requirement is a range, not an exact pin: {req}", rel))
 
     if not data.get("codeowners"):
         out.append(Finding("MAN020", Severity.LOW, "no codeowners declared", rel))

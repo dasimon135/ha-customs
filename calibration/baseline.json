@@ -1,0 +1,149 @@
+{
+  "AlexandrErohin/home-assistant-flightradar24": {
+    "score": 0,
+    "rules": {
+      "MAN012": 1
+    }
+  },
+  "Derinbay-Labs/ha-blink-live": {
+    "score": 0,
+    "rules": {
+      "MAN012": 1
+    }
+  },
+  "HarleyGaniere/cozy-control": {
+    "score": 0,
+    "rules": {}
+  },
+  "HerrHaseGermany/HA-Wallpanel": {
+    "score": 0,
+    "rules": {}
+  },
+  "KartoffelToby/better_thermostat": {
+    "score": 0,
+    "rules": {
+      "MAN012": 1
+    }
+  },
+  "RobHofmann/HomeAssistant-GreeClimateComponent": {
+    "score": 3,
+    "rules": {
+      "MAN011": 3
+    }
+  },
+  "Soprez/Vision-HA": {
+    "score": 0,
+    "rules": {
+      "MAN012": 1
+    }
+  },
+  "Tasshack/dreame-vacuum": {
+    "score": 5,
+    "rules": {
+      "MAN011": 5
+    }
+  },
+  "WeAreSmart-home/wesmart-garbage": {
+    "score": 0,
+    "rules": {}
+  },
+  "acosta290/fluvy": {
+    "score": 0,
+    "rules": {}
+  },
+  "alfre/home-assistant-euskotren": {
+    "score": 0,
+    "rules": {}
+  },
+  "basnijholt/adaptive-lighting": {
+    "score": 1,
+    "rules": {
+      "MAN011": 1
+    }
+  },
+  "binsentsu/home-assistant-solaredge-modbus": {
+    "score": 1,
+    "rules": {
+      "MAN022": 1
+    }
+  },
+  "chitminthu/cardiff-bin-collections": {
+    "score": 0,
+    "rules": {}
+  },
+  "dortizesquivel/dreame-vacuum-3d": {
+    "score": 0,
+    "rules": {}
+  },
+  "gcarstoiu/gexis-player-homeassistant": {
+    "score": 0,
+    "rules": {}
+  },
+  "hasscc/hass-edge-tts": {
+    "score": 0,
+    "rules": {
+      "MAN012": 1
+    }
+  },
+  "infernalK/ha-calendar-share": {
+    "score": 0,
+    "rules": {
+      "MAN012": 1
+    }
+  },
+  "jasonjhofmann/sensoredlife-homeassistant": {
+    "score": 0,
+    "rules": {}
+  },
+  "marq24/ha-evcc": {
+    "score": 0,
+    "rules": {}
+  },
+  "msp1974/ViewAssist_Companion_App": {
+    "score": 10,
+    "rules": {
+      "CODE011": 2,
+      "MAN012": 1
+    }
+  },
+  "nbogojevic/homeassistant-midea-air-appliances-lan": {
+    "score": 0,
+    "rules": {}
+  },
+  "pippyn/Home-Assistant-Sensor-Afvalbeheer": {
+    "score": 0,
+    "rules": {}
+  },
+  "snazzybean/roommind": {
+    "score": 0,
+    "rules": {}
+  },
+  "tadasburovas/HikvisionAlarmControl": {
+    "score": 0,
+    "rules": {}
+  },
+  "ualex73/monitor_docker": {
+    "score": 0,
+    "rules": {}
+  },
+  "wills106/homeassistant-solax-modbus": {
+    "score": 0,
+    "rules": {
+      "MAN012": 2
+    }
+  },
+  "yashijoe/ha-mensa-clarservice": {
+    "score": 0,
+    "rules": {}
+  },
+  "yoali11/clockify": {
+    "score": 0,
+    "rules": {}
+  },
+  "zoic21/ha-imagelab": {
+    "score": 0,
+    "rules": {
+      "MAN012": 1
+    }
+  }
+}
