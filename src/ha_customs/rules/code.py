@@ -1,7 +1,8 @@
 """Static checks on Python sources (AST based).
 
-Limitations: no data-flow analysis and import aliases are not resolved
-(`import os as o; o.system(...)` is missed). This is triage, not proof.
+Import aliases are resolved per file (`import os as o`, `from subprocess import run as r`).
+Limitations: no data-flow analysis; a name re-bound after its import (`o = something_else`) is still
+read as the import; `importlib`/`getattr` indirection is not followed. This is triage, not proof.
 """
 
 from __future__ import annotations
@@ -32,6 +33,30 @@ SENSITIVE_STRINGS = ("secrets.yaml", ".storage/auth", "auth_provider", "core.con
 IP_URL = re.compile(r"https?://(\d{1,3}(?:\.\d{1,3}){3})")
 # A URL literal starting with http:// and a host. Bare "http://" (prefix checks) and prose do not match.
 PLAIN_HTTP = re.compile(r"^http://([A-Za-z0-9.-]+)", re.IGNORECASE)
+
+
+def _import_aliases(tree: ast.AST) -> dict[str, str]:
+    """Map each locally bound import name to its full dotted target."""
+    aliases: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                # `import os.path` binds `os`; `import os.path as p` binds `p` to os.path.
+                aliases[a.asname or a.name.split(".")[0]] = a.name if a.asname else a.name.split(".")[0]
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            for a in node.names:
+                if a.name != "*":
+                    aliases[a.asname or a.name] = f"{node.module}.{a.name}"
+    return aliases
+
+
+def _resolve(name: str | None, aliases: dict[str, str]) -> str | None:
+    if not name:
+        return name
+    head, _, rest = name.partition(".")
+    if head in aliases:
+        return aliases[head] + ("." + rest if rest else "")
+    return name
 
 
 def _dotted(node: ast.AST) -> str | None:
@@ -75,13 +100,14 @@ def _check_source(source: str, rel: str) -> list[Finding]:
     except SyntaxError as exc:
         return [Finding("CODE000", Severity.MEDIUM, f"file does not parse: {exc.msg}", rel, exc.lineno)]
 
+    aliases = _import_aliases(tree)
     out: list[Finding] = []
     has_b64_decode = False
     has_exec = False
 
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
-            name = _dotted(node.func)
+            name = _resolve(_dotted(node.func), aliases)
             if not name:
                 continue
             if name == "__import__" and _imports_own_package(node):

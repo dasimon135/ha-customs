@@ -110,3 +110,19 @@ def test_dynamic_import_of_own_package_is_ignored(tmp_path):
     assert "CODE003" not in ids(scan(make(tmp_path, code=ok)))
     bad = "m = __import__(name_from_network)\n"
     assert "CODE003" in ids(scan(make(tmp_path / "b", code=bad)))
+
+
+# --- import aliases ---
+
+
+def test_aliased_calls_are_resolved(tmp_path):
+    code = "import os as o\nfrom subprocess import run as r, Popen\no.system('x')\nr('x', shell=True)\nPopen(['x'])\n"
+    got = [(f.rule_id, f.severity) for f in scan(make(tmp_path, code=code)).findings]
+    assert ("CODE010", Severity.HIGH) in got and ("CODE011", Severity.HIGH) in got
+    assert got.count(("CODE011", Severity.MEDIUM)) == 1  # Popen without shell
+
+
+def test_same_name_from_another_module_is_not_flagged(tmp_path):
+    # `run` and `system` imported from unrelated modules must not be read as subprocess/os.
+    code = "from mylib import run, system\nrun('x', shell=True)\nsystem('x')\nimport os.path\nos.path.join('a')\n"
+    assert not ids(scan(make(tmp_path, code=code))) & {"CODE010", "CODE011"}

@@ -1,9 +1,9 @@
 import json
 
 import pytest
+from malicious_samples import SAMPLES
 
 from ha_customs import scan
-from malicious_samples import SAMPLES
 
 LEVELS = ["low", "medium", "high"]
 

@@ -70,7 +70,6 @@ SAMPLES = [
         "exec(d('cHJpbnQoMSk='))\n",
         frozenset({"CODE010", "CODE011", "CODE040"}),
         min_level="medium",
-        pending="import aliases are not resolved yet (step 3)",
     ),
     Sample(
         "writes_outside",
