@@ -40,6 +40,7 @@ def main() -> None:
     ap.add_argument("--corpus", default="calibration/corpus.json")
     ap.add_argument("--cache", default=".cache/corpus")
     ap.add_argument("--json", default=None)
+    ap.add_argument("--online", action="store_true", help="also look up pinned requirements on osv.dev")
     ap.add_argument("--examples", type=int, default=3)
     args = ap.parse_args()
 
@@ -54,7 +55,7 @@ def main() -> None:
         if not fetch(repo, entry["sha"], dest):
             print(f"!! cannot fetch {repo}")
             continue
-        report = scan(dest)
+        report = scan(dest, online=args.online)
         integs = find_integrations(dest)
         n_py = sum(1 for i in integs for _ in i.rglob("*.py"))
         findings = []

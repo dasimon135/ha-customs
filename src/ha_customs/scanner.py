@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .models import Report
-from .rules import ALL_RULES
+from .rules import ALL_RULES, deps
 
 
 def find_integrations(root: Path) -> list[Path]:
@@ -14,11 +14,13 @@ def find_integrations(root: Path) -> list[Path]:
     return sorted(p for p in cc.iterdir() if p.is_dir() and not p.name.startswith((".", "__")))
 
 
-def scan(path: str | Path) -> Report:
+def scan(path: str | Path, online: bool = False, osv_fetch: deps.Fetcher | None = None) -> Report:
     root = Path(path)
     report = Report(target=str(root))
     integrations = find_integrations(root) if root.is_dir() else []
     for integ in integrations:
         for rule in ALL_RULES:
             report.findings.extend(rule(integ))
+        if online:
+            report.findings.extend(deps.check(integ, osv_fetch or deps.osv_fetch))
     return report

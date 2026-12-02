@@ -4,29 +4,79 @@ Customs control for Home Assistant **custom integrations**. They run inside the 
 process with no sandbox, and the new Marketplace does not audit them. `ha-customs` gives each one a
 risk score with the evidence behind it.
 
-> A score is triage, not a safety certificate. Static analysis cannot prove an integration is safe.
+> A score is triage, not a safety certificate. Static analysis cannot prove an integration is safe,
+> and a low score only means these rules found nothing.
 
 ## Status
 
-Early skeleton (v0.1). Implemented: manifest checks, AST-based code checks, scoring, CLI.
+Early (v0.1). Implemented: manifest checks, AST-based code checks with import-alias resolution,
+writes outside the integration folder, network host inventory, optional OSV dependency lookup,
+scoring, CLI.
 
 ## Usage
 
 ```bash
 pip install -e ".[dev]"
-ha-customs scan path/to/repo            # human-readable
-ha-customs scan path/to/repo --json     # machine-readable
+ha-customs scan path/to/repo                   # human-readable
+ha-customs scan path/to/repo --json            # machine-readable
 ha-customs scan path/to/repo --fail-above 24   # CI gate
+ha-customs scan path/to/repo --online          # also look up pinned requirements on osv.dev
 pytest
 ```
 
+`--online` is opt-in. It sends package names and exact versions of `==`-pinned requirements to
+`api.osv.dev` in one request, nothing else. If the lookup fails it says so (`DEP000`); it never
+reports "no vulnerabilities" by default.
+
+## What it checks
+
+| rule | what | scored |
+|---|---|---|
+| MAN001-003 | manifest missing, unreadable, or lacking domain/name/version | yes |
+| MAN010 | requirement installed from a URL or VCS instead of PyPI | yes |
+| MAN011 / MAN012 | requirement with no version constraint / with a range (`>=`) | LOW / info only |
+| MAN020-022 | no codeowners, no documentation, no `iot_class` | LOW |
+| CODE001-003, CODE010, CODE011, CODE020 | `eval`/`exec`, `os.system`, `subprocess` (incl. `asyncio`), `pickle` | yes |
+| CODE030 | references `secrets.yaml`, `.storage/auth`, `core.config_entries` | yes |
+| CODE040 | decodes an encoded payload and `eval`/`exec`s it in the same file | yes |
+| CODE050 / CODE051 | writes / deletes a path provably outside the integration folder | yes |
+| NET001 / NET002 | URL with a public raw IP / plain HTTP to a public host | yes |
+| NET010 | public host named in a URL literal (the host inventory, `hosts` in the report) | info only |
+| DEP001 | pinned requirement with known vulnerabilities (`--online`) | yes |
+
+Import aliases (`import os as o`, `from subprocess import run as r`) are resolved per file.
+
+## Limits (read these)
+
+- No data-flow analysis. A path or URL built at runtime is not seen; `getattr`/`importlib`
+  indirection is not followed; a name re-bound after its import is still read as the import.
+- Path checks only flag what is provably outside the integration (absolute, `..`, or climbing above
+  the root from `__file__`). `hass.config.path()` is Home Assistant's own mechanism and is not flagged.
+- The host inventory covers URL literals only, not hosts assembled in code or fetched at runtime.
+- OSV hits are reported at one fixed severity: the batch endpoint returns advisory ids, not severity.
+- Rules were calibrated on a 36-repository corpus (`calibration/`) containing **no known-malicious
+  integration**. False positives are measured; detection is only exercised on hand-written samples
+  (`tests/malicious_samples.py`).
+
+## Calibration
+
+`calibration/corpus.json` pins 36 repositories to exact commits: 15 popular and 15 obscure
+integrations sampled from `hacs/default`, plus the maintainer's own six. It is the regression set:
+
+```bash
+python calibration/run.py            # clone (shallow, read-only), scan, print tables
+python calibration/run.py --online   # same, with the OSV lookup
+```
+
+Cloned sources are only parsed with `ast`, never imported or executed.
+
 ## Roadmap
 
-1. More rules: dependency CVEs (OSV), network host inventory, hassfest / quality scale.
-2. Project health: last commit, maintainers, releases, HA version compatibility.
-3. **Diff between versions** (the most valuable check: compromises happen on updates).
-4. Public report registry (CI audits Marketplace repos on each release, publishes JSON).
-5. Thin Home Assistant integration: risk sensors, Repairs on risky updates, `customs.scan` service.
+1. Project health: last commit, maintainers, releases, HA version compatibility (GitHub API).
+2. **Diff between versions** (the most valuable check: compromises happen on updates).
+3. Optional LLM review of diffs (off by default, never lowers a score).
+4. Markdown and stable, versioned JSON output for a public registry.
+5. GitHub Action, then a thin Home Assistant integration.
 
 ## Principles
 

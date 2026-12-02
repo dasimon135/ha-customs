@@ -15,9 +15,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--json", action="store_true", help="JSON output")
     p.add_argument("--fail-above", type=int, default=None, metavar="N",
                    help="exit with code 1 if the risk score is above N")
+    p.add_argument("--online", action="store_true",
+                   help="look up pinned requirements on osv.dev (sends package names and versions only)")
     args = parser.parse_args(argv)
 
-    report = scan(args.path)
+    report = scan(args.path, online=args.online)
     if args.json:
         print(json.dumps(report.to_dict(), indent=2))
     else:

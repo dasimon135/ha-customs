@@ -203,3 +203,38 @@ def test_host_inventory_ignores_local_prose_and_placeholders(tmp_path):
         "f = 'see https://prose.example.net for details'\n"
     )
     assert scan(make(tmp_path, code=code)).hosts == {}
+
+
+# --- OSV dependency lookup (never touches the network: the fetcher is injected) ---
+
+
+def test_osv_flags_vulnerable_pinned_requirement(tmp_path):
+    seen = {}
+
+    def fake(payload):
+        seen.update(payload)
+        return {"results": [{"vulns": [{"id": "GHSA-aaaa"}, {"id": "PYSEC-1"}]}, {}]}
+
+    root = make(tmp_path, {"requirements": ["old-lib[x]==1.0.0", "clean==2.0"]})
+    r = scan(root, online=True, osv_fetch=fake)
+    hit = [f for f in r.findings if f.rule_id == "DEP001"]
+    assert len(hit) == 1 and "old-lib==1.0.0" in hit[0].message and "GHSA-aaaa" in hit[0].message
+    assert seen["queries"][0] == {"package": {"name": "old-lib", "ecosystem": "PyPI"}, "version": "1.0.0"}
+
+
+def test_osv_skips_unpinned_and_is_off_by_default(tmp_path):
+    def boom(payload):
+        raise AssertionError("must not be called")
+
+    root = make(tmp_path, {"requirements": ["foo>=1", "bar", "baz @ git+https://x/y"]})
+    scan(root, online=True, osv_fetch=boom)  # nothing to look up: no call
+    root2 = make(tmp_path / "b", {"requirements": ["foo==1"]})
+    assert not [f for f in scan(root2, osv_fetch=boom).findings if f.rule_id.startswith("DEP")]
+
+
+def test_osv_failure_is_reported_not_silent(tmp_path):
+    def down(payload):
+        raise OSError("network unreachable")
+
+    r = scan(make(tmp_path, {"requirements": ["foo==1"]}), online=True, osv_fetch=down)
+    assert "DEP000" in ids(r) and "DEP001" not in ids(r) and r.score == 0

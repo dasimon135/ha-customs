@@ -2,7 +2,8 @@
   "AlexandrErohin/home-assistant-flightradar24": {
     "score": 0,
     "rules": {
-      "MAN012": 1
+      "MAN012": 1,
+      "NET010": 1
     }
   },
   "Derinbay-Labs/ha-blink-live": {
@@ -22,25 +23,29 @@
   "KartoffelToby/better_thermostat": {
     "score": 0,
     "rules": {
-      "MAN012": 1
+      "MAN012": 1,
+      "NET010": 10
     }
   },
   "RobHofmann/HomeAssistant-GreeClimateComponent": {
     "score": 3,
     "rules": {
-      "MAN011": 3
+      "MAN011": 3,
+      "NET010": 10
     }
   },
   "Soprez/Vision-HA": {
     "score": 0,
     "rules": {
-      "MAN012": 1
+      "MAN012": 1,
+      "NET010": 28
     }
   },
   "Tasshack/dreame-vacuum": {
     "score": 5,
     "rules": {
-      "MAN011": 5
+      "MAN011": 5,
+      "NET010": 14
     }
   },
   "WeAreSmart-home/wesmart-garbage": {
@@ -49,16 +54,21 @@
   },
   "acosta290/fluvy": {
     "score": 0,
-    "rules": {}
+    "rules": {
+      "NET010": 1
+    }
   },
   "alfre/home-assistant-euskotren": {
     "score": 0,
-    "rules": {}
+    "rules": {
+      "NET010": 1
+    }
   },
   "basnijholt/adaptive-lighting": {
     "score": 1,
     "rules": {
-      "MAN011": 1
+      "MAN011": 1,
+      "NET010": 2
     }
   },
   "binsentsu/home-assistant-solaredge-modbus": {
@@ -69,11 +79,15 @@
   },
   "chitminthu/cardiff-bin-collections": {
     "score": 0,
-    "rules": {}
+    "rules": {
+      "NET010": 1
+    }
   },
   "dasimon135/daikin_madoka": {
     "score": 0,
-    "rules": {}
+    "rules": {
+      "NET010": 1
+    }
   },
   "dasimon135/ha-bluesight": {
     "score": 0,
@@ -89,7 +103,9 @@
   },
   "dasimon135/ha-edifice": {
     "score": 0,
-    "rules": {}
+    "rules": {
+      "NET010": 1
+    }
   },
   "dasimon135/ha-rf-fan": {
     "score": 0,
@@ -97,7 +113,9 @@
   },
   "dortizesquivel/dreame-vacuum-3d": {
     "score": 0,
-    "rules": {}
+    "rules": {
+      "NET010": 2
+    }
   },
   "gcarstoiu/gexis-player-homeassistant": {
     "score": 0,
@@ -112,16 +130,21 @@
   "infernalK/ha-calendar-share": {
     "score": 0,
     "rules": {
-      "MAN012": 1
+      "MAN012": 1,
+      "NET010": 7
     }
   },
   "jasonjhofmann/sensoredlife-homeassistant": {
     "score": 0,
-    "rules": {}
+    "rules": {
+      "NET010": 1
+    }
   },
   "marq24/ha-evcc": {
     "score": 0,
-    "rules": {}
+    "rules": {
+      "NET010": 2
+    }
   },
   "msp1974/ViewAssist_Companion_App": {
     "score": 10,
@@ -132,15 +155,21 @@
   },
   "nbogojevic/homeassistant-midea-air-appliances-lan": {
     "score": 0,
-    "rules": {}
+    "rules": {
+      "NET010": 1
+    }
   },
   "pippyn/Home-Assistant-Sensor-Afvalbeheer": {
     "score": 0,
-    "rules": {}
+    "rules": {
+      "NET010": 58
+    }
   },
   "snazzybean/roommind": {
     "score": 0,
-    "rules": {}
+    "rules": {
+      "NET010": 1
+    }
   },
   "tadasburovas/HikvisionAlarmControl": {
     "score": 0,
@@ -153,21 +182,27 @@
   "wills106/homeassistant-solax-modbus": {
     "score": 0,
     "rules": {
-      "MAN012": 2
+      "MAN012": 2,
+      "NET010": 2
     }
   },
   "yashijoe/ha-mensa-clarservice": {
     "score": 0,
-    "rules": {}
+    "rules": {
+      "NET010": 2
+    }
   },
   "yoali11/clockify": {
     "score": 0,
-    "rules": {}
+    "rules": {
+      "NET010": 2
+    }
   },
   "zoic21/ha-imagelab": {
     "score": 0,
     "rules": {
-      "MAN012": 1
+      "MAN012": 1,
+      "NET010": 1
     }
   }
 }
