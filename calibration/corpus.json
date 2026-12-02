@@ -211,6 +211,48 @@
       "pushed_at": "2026-10-20T20:43:43Z",
       "sha": "3e910203b2ec04d02672ca8d550fb1fe24c5c43f",
       "bucket": "obscure"
+    },
+    {
+      "repo": "dasimon135/daikin_madoka",
+      "stars": 18,
+      "pushed_at": "",
+      "sha": "6f6e5216d0171dde6afa4103a0c553807e59ec1b",
+      "bucket": "own"
+    },
+    {
+      "repo": "dasimon135/ha-dooya",
+      "stars": 13,
+      "pushed_at": "",
+      "sha": "df938c870f091f9b159e13b79ead85b1bbdf1fca",
+      "bucket": "own"
+    },
+    {
+      "repo": "dasimon135/ha-rf-fan",
+      "stars": 12,
+      "pushed_at": "",
+      "sha": "d3659c7bc5509d1f236376a7c7e9a18d5847a28a",
+      "bucket": "own"
+    },
+    {
+      "repo": "dasimon135/ha-bluetooth-mesh",
+      "stars": 9,
+      "pushed_at": "",
+      "sha": "8b3ed8b6bc965183d19fa4f690aec14516cd4634",
+      "bucket": "own"
+    },
+    {
+      "repo": "dasimon135/ha-bluesight",
+      "stars": 2,
+      "pushed_at": "",
+      "sha": "3ef5d0506a0fdb984498ffa98958e991bd5e06f5",
+      "bucket": "own"
+    },
+    {
+      "repo": "dasimon135/ha-edifice",
+      "stars": 0,
+      "pushed_at": "",
+      "sha": "547128a7d53edb1675d57c16f8ff7131cfbcc6ad",
+      "bucket": "own"
     }
   ]
 }
