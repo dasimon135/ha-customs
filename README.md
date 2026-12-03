@@ -12,7 +12,7 @@ risk score with the evidence behind it.
 Early (v0.1). Implemented: manifest checks, AST-based code checks with import-alias resolution,
 writes outside the integration folder, network host inventory, optional OSV dependency lookup,
 optional GitHub project-health signals, **diff between two versions**, **release zip against its tag**,
-scoring, CLI.
+**optional LLM review** (off by default), scoring, CLI.
 
 ## Usage
 
@@ -95,6 +95,60 @@ Line endings and JSON layout are ignored. The archive is never `extractall`ed, i
 downloaded without any token. On the corpus, 13 repositories install from a zip: 10 match their tag
 exactly or differ only in `version`, 3 add built frontends or other files, 1 of those an Android `.apk`.
 
+## Optional LLM review
+
+Static rules are blind to dubious logic, disguised exfiltration and obfuscation they do not know. A
+language model can read for that. It is **off by default**, and the tool is fully usable without it.
+
+```bash
+pip install -e ".[llm]"
+export ANTHROPIC_API_KEY=...                               # environment only, never written anywhere
+ha-customs diff OWNER/REPO v1.2.0 v1.3.0 --llm --dry-run   # what would be sent, and the estimated cost
+ha-customs diff OWNER/REPO v1.2.0 v1.3.0 --llm
+ha-customs scan path/to/repo --llm
+```
+
+**Read this before trusting it.** The analysis is probabilistic. It can be wrong in both directions:
+report harmless code, and miss real malice. It can be fooled by a motivated attacker who writes code
+and comments for the model. "No finding" from the model means nothing more than that.
+
+What the tool guarantees whatever the model answers:
+
+- It **never lowers the score or removes a finding**. Model findings are kept apart, under `llm` in the
+  report, with `source: "llm"`, a confidence and their own score. `--fail-above` ignores them.
+- The audited code is declared **hostile data** to the model and sent between markers whose id depends
+  on the content, so a file cannot close its own block.
+- A finding is kept only if it names a file and line that were sent and **quotes text really there**.
+  Others are discarded and counted. Rule ids and severities come from a closed list (no CRITICAL).
+- A failed, refused, truncated or malformed answer is reported as failed, never as "nothing found".
+- A symlink in the audited folder cannot make your own files part of the upload.
+
+**What leaves your machine:** `diff` sends the changed hunks (new files whole) of the changed
+integration files and CI workflows, plus noteworthy code found only in the release zip. `scan` sends
+only the files the static rules already flagged. Translations and binaries are never sent. The list
+and a cost estimate are printed (to stderr) before anything is sent. `--llm-max-chars` bounds the
+size (default 120000 characters; 40000 per file, long lines cut); whatever is left out is listed.
+
+| rule | category the model chose |
+|---|---|
+| LLM001 / LLM002 | exfiltration / obfuscation |
+| LLM003 / LLM004 | remote code execution / destructive action |
+| LLM005 / LLM006 | suspicious logic / text trying to manipulate a reviewer |
+
+**Reproducibility and cost.** The default model is `claude-opus-5-5` (`--llm-model` to change it).
+Current Claude models refuse a `temperature` setting, so it is not set; instead answers are cached by
+a hash of the content, the prompt version, the provider and the model (`--no-llm-cache` to skip), and
+the report records all of them. If the model declines a request, the API may serve it with a fallback
+model; `served_model` says which one answered.
+
+Another provider, a local model included, only has to implement `LLMClient` in `llm.py`; the core has
+no SDK dependency. Only the Anthropic client exists today.
+
+**How this is tested.** The test suite never calls an API: it uses a stand-in model with hand-written replies,
+and check the real SDK's request against a local transport. They prove the guarantees above. They
+cannot prove that a real model resists prompt injection; `tests/test_llm_live.py` asks one, costs
+money, and only runs with `HA_CUSTOMS_LIVE_LLM=1`.
+
 ## What it checks
 
 | rule | what | scored |
@@ -155,12 +209,11 @@ Cloned sources are only parsed with `ast`, never imported or executed.
 
 ## Roadmap
 
-1. Optional LLM review of diffs (off by default, never lowers a score).
-2. Markdown and stable, versioned JSON output for a public registry.
-3. GitHub Action, then a thin Home Assistant integration.
+1. Markdown and stable, versioned JSON output for a public registry.
+2. GitHub Action, then a thin Home Assistant integration.
 
 ## Principles
 
-- Read-only, minimal network (GitHub, registry, OSV).
+- Read-only, minimal network (GitHub, registry, OSV; the LLM provider only with `--llm`).
 - Every finding carries a rule id, a location and a reason; authors must be able to contest it.
 - Zero runtime dependencies for the core library.

@@ -3,11 +3,12 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 
-from . import release
+from . import llm, llm_anthropic, release
 from .diff import diff
 from .gittree import GitError
-from .models import Finding
+from .models import Finding, Report
 from .scanner import scan
 
 
@@ -39,13 +40,26 @@ def main(argv: list[str] | None = None) -> int:
     z.add_argument("--json", action="store_true", help="JSON output")
     z.add_argument("--fail-above", type=int, default=None, metavar="N",
                    help="exit with code 1 if the risk score is above N")
+    for command in (p, d):
+        command.add_argument("--llm", action="store_true",
+                             help="also ask a language model to read the code (sends it to the provider; off by default)")
+        command.add_argument("--dry-run", action="store_true",
+                             help="with --llm: show what would be sent and the estimated cost, send nothing")
+        command.add_argument("--llm-model", default=llm_anthropic.DEFAULT_MODEL)
+        command.add_argument("--llm-max-chars", type=int, default=llm.DEFAULT_MAX_CHARS, metavar="N",
+                             help="upper bound on the code sent")
+        command.add_argument("--no-llm-cache", action="store_true", help="ask again even if the same input was seen")
     args = parser.parse_args(argv)
+    if getattr(args, "dry_run", False) and not args.llm:
+        parser.error("--dry-run only makes sense with --llm")
     if args.cmd == "diff":
         return _diff(args)
     if args.cmd == "release":
         return _release(args)
 
     report = scan(args.path, online=args.online, github_repo=args.github)
+    if reviewer := _reviewer(args):
+        reviewer.review(report, *llm.scan_documents(Path(args.path), report.findings))
     if args.json:
         print(json.dumps(report.to_dict(), indent=2))
     else:
@@ -57,6 +71,7 @@ def main(argv: list[str] | None = None) -> int:
                   f"owner since {str(h.get('owner_created'))[:10]}, HA min {h.get('ha_min')}")
         if report.hosts:
             print("  hosts named in the code: " + ", ".join(f"{h} (x{n})" for h, n in report.hosts.items()))
+        _print_llm(report)
     if args.fail_above is not None and report.score > args.fail_above:
         return 1
     return 0
@@ -65,7 +80,35 @@ def main(argv: list[str] | None = None) -> int:
 def _print_findings(findings: list[Finding]) -> None:
     for f in sorted(findings, key=lambda x: -x.severity):
         loc = f"{f.file}:{f.line}" if f.line else (f.file or "")
-        print(f"  [{f.severity.name:<8}] {f.rule_id} {f.message}  {loc}")
+        # Messages quote the audited code: no escape sequence of its reaches the terminal.
+        print(f"  [{f.severity.name:<8}] {f.rule_id} {llm.clean(f.message, 500)}  {llm.clean(loc)}")
+
+
+def _reviewer(args: argparse.Namespace) -> llm.Reviewer | None:
+    if not args.llm:
+        return None
+    return llm.Reviewer(
+        llm_anthropic.AnthropicClient(args.llm_model),
+        max_chars=args.llm_max_chars,
+        cache_dir=None if args.no_llm_cache else llm.default_cache_dir(),
+        dry_run=args.dry_run,
+        announce=lambda text: print(text, file=sys.stderr, flush=True),  # stderr: --json stays clean
+    )
+
+
+def _print_llm(report: Report) -> None:
+    result = report.llm
+    if result is None:
+        return
+    print(f"LLM review (probabilistic; a complement, not part of the score above): {result.status}")
+    if result.status != "reviewed":
+        return
+    cached = ", from cache" if result.cached else ""
+    print(f"  {result.served_model}, prompt v{result.prompt_version}{cached}; model score {result.score}/100, "
+          f"{len(result.findings)} finding(s), {len(result.rejected)} discarded as unverifiable")
+    for f in sorted(result.findings, key=lambda x: -x.severity):
+        print(f"  [{f.severity.name:<8}] {f.rule_id} (llm, {f.confidence} confidence) {f.message}  {llm.clean(f.file or '')}:{f.line}")
+        print(f"             > {f.snippet}")
 
 
 def _release(args: argparse.Namespace) -> int:
@@ -84,7 +127,8 @@ def _release(args: argparse.Namespace) -> int:
 
 def _diff(args: argparse.Namespace) -> int:
     try:
-        report = diff(args.repo, args.ref_a, args.ref_b, online=args.online, audit_release=not args.no_release)
+        report = diff(args.repo, args.ref_a, args.ref_b, online=args.online, audit_release=not args.no_release,
+                      reviewer=_reviewer(args))
     except GitError as exc:
         # Not 1: a diff that could not run must not look like a verdict.
         print(f"ha-customs: {exc}", file=sys.stderr)
@@ -98,6 +142,7 @@ def _diff(args: argparse.Namespace) -> int:
         _print_findings(report.findings)
         if report.resolved:
             print(f"  {len(report.resolved)} finding(s) no longer present")
+        _print_llm(report)
     return 1 if args.fail_above is not None and report.score > args.fail_above else 0
 
 

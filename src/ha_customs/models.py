@@ -30,6 +30,8 @@ class Finding:
     file: str | None = None
     line: int | None = None
     snippet: str | None = None  # the code behind the finding, when there is one
+    source: str = "static"  # or "llm": probabilistic, kept apart from the deterministic findings
+    confidence: str | None = None  # only for model findings
 
     def to_dict(self) -> dict:
         return {
@@ -39,6 +41,47 @@ class Finding:
             "file": self.file,
             "line": self.line,
             "snippet": self.snippet[:200] if self.snippet else None,
+            "source": self.source,
+            "confidence": self.confidence,
+        }
+
+
+@dataclass
+class LLMResult:
+    """What a model review added. A complement: nothing here enters `Report.score`."""
+
+    provider: str
+    model: str
+    prompt_version: str
+    sent: list[str] = field(default_factory=list)
+    not_sent: list[str] = field(default_factory=list)
+    status: str = ""
+    served_model: str | None = None
+    findings: list[Finding] = field(default_factory=list)
+    rejected: list[str] = field(default_factory=list)  # model findings that could not be verified
+    cached: bool = False
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+    @property
+    def score(self) -> int:
+        return min(100, sum(WEIGHTS[f.severity] for f in self.findings))
+
+    def to_dict(self) -> dict:
+        return {
+            "status": self.status,
+            "score": self.score,
+            "provider": self.provider,
+            "model": self.model,
+            "served_model": self.served_model,
+            "prompt_version": self.prompt_version,
+            "cached": self.cached,
+            "input_tokens": self.input_tokens,
+            "output_tokens": self.output_tokens,
+            "sent": self.sent,
+            "not_sent": self.not_sent,
+            "rejected": self.rejected,
+            "findings": [f.to_dict() for f in self.findings],
         }
 
 
@@ -47,6 +90,7 @@ class Report:
     target: str
     findings: list[Finding] = field(default_factory=list)
     health: dict | None = None  # raw GitHub facts when `--github` was used
+    llm: LLMResult | None = None  # model review when `--llm` was used
 
     @property
     def score(self) -> int:
@@ -79,5 +123,6 @@ class Report:
             "level": self.level,
             "hosts": self.hosts,
             "health": self.health,
+            "llm": self.llm.to_dict() if self.llm else None,
             "findings": [f.to_dict() for f in self.findings],
         }

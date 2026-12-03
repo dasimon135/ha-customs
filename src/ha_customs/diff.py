@@ -13,7 +13,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import health, release
+from . import health, llm, release
 from .compare import WEB_SUFFIXES, is_binary, relative, subtract
 from .gittree import GitError, Tree, clone, materialize
 from .health import REPO_RE
@@ -46,6 +46,7 @@ class DiffReport(Report):
             "level": self.level,
             "new_hosts": self.new_hosts,
             "release_audited": self.release_audited,
+            "llm": self.llm.to_dict() if self.llm else None,
             "changed_files": self.changed_files,
             "findings": [f.to_dict() for f in self.findings],
             "resolved": [f.to_dict() for f in self.resolved],
@@ -199,6 +200,7 @@ def diff(
     github_repo: str | None = None,
     github_fetch: health.Fetcher | None = None,
     fetch_asset: release.Downloader | None = None,
+    reviewer: llm.Reviewer | None = None,
 ) -> DiffReport:
     """`target` is a local git repository, or OWNER/REPO on GitHub (cloned bare into a temp directory).
 
@@ -227,5 +229,8 @@ def diff(
                     report.findings = [f for f in report.findings if f.rule_id != "DIFF033"]
                     report.release_audited = True
                 report.findings += found
+        if reviewer:
+            docs, left_out = llm.diff_documents(a, b, report.changed_files, report.findings, work / "release-b" / "zip")
+            reviewer.review(report, docs, left_out)
     report.target, report.ref_a, report.ref_b = target, ref_a, ref_b
     return report
