@@ -8,8 +8,10 @@ read as the import; `importlib`/`getattr` indirection is not followed. This is t
 from __future__ import annotations
 
 import ast
+import hashlib
 import ipaddress
 import re
+from dataclasses import replace
 from pathlib import Path
 
 from ..models import Finding, Severity
@@ -160,11 +162,19 @@ def _check_fs(node: ast.Call, name: str, rel: str, depth: int) -> list[Finding]:
     return []
 
 
+def _snippet(node: ast.AST) -> str:
+    """The code behind a finding, independent of layout: what lets a diff tell a changed call from a moved one."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    return ast.unparse(node)
+
+
 def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
     try:
         tree = ast.parse(source)
     except SyntaxError as exc:
-        return [Finding("CODE000", Severity.MEDIUM, f"file does not parse: {exc.msg}", rel, exc.lineno)]
+        digest = hashlib.sha256(source.encode()).hexdigest()
+        return [Finding("CODE000", Severity.MEDIUM, f"file does not parse: {exc.msg}", rel, exc.lineno, digest)]
 
     aliases = _import_aliases(tree)
     # Docstrings are prose, not network calls: leave them out of the host inventory.
@@ -175,8 +185,10 @@ def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
     out: list[Finding] = []
     has_b64_decode = False
     has_exec = False
+    spans: list[tuple[int, ast.AST]] = []  # where each node's findings start in `out`
 
     for node in ast.walk(tree):
+        spans.append((len(out), node))
         if isinstance(node, ast.Call):
             name = _resolve(_dotted(node.func), aliases)
             if not name:
@@ -215,6 +227,11 @@ def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
             elif http and _is_public_hostname(http.group(1)):
                 out.append(Finding("NET002", Severity.LOW, f"plain HTTP URL to a public host: {val[:80]}",
                                    rel, node.lineno))
+
+    ends = [start for start, _ in spans[1:]] + [len(out)]
+    for (start, node), end in zip(spans, ends, strict=False):
+        for i in range(start, end):
+            out[i] = replace(out[i], snippet=_snippet(node))
 
     if has_b64_decode and has_exec:
         out.append(Finding("CODE040", Severity.CRITICAL,

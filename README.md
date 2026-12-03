@@ -11,7 +11,7 @@ risk score with the evidence behind it.
 
 Early (v0.1). Implemented: manifest checks, AST-based code checks with import-alias resolution,
 writes outside the integration folder, network host inventory, optional OSV dependency lookup,
-optional GitHub project-health signals, scoring, CLI.
+optional GitHub project-health signals, **diff between two versions**, scoring, CLI.
 
 ## Usage
 
@@ -32,6 +32,41 @@ reports "no vulnerabilities" by default.
 `--github` calls `api.github.com` (about 8 requests per repository; set `GITHUB_TOKEN` to go past the
 60 an hour anonymous limit, the token is only sent to api.github.com) and `pypi.org` for the current
 Home Assistant version. The raw facts land in `health` in the JSON report.
+
+## Diff between versions
+
+Compromises arrive with updates, so this reports only what changes in the risk profile.
+
+```bash
+ha-customs diff OWNER/REPO v1.2.0 v1.3.0      # or a local git repository
+ha-customs diff . v1.2.0 HEAD --json
+ha-customs diff OWNER/REPO v1 v2 --fail-above 4
+```
+
+The score counts only what is new. A changed argument counts as new; a moved line or a moved file does
+not. Exit code 2 means the diff could not run, which is not a verdict.
+
+| rule | what changed | scored |
+|---|---|---|
+| any rule above | a finding that did not exist in the old version | as above |
+| DIFF001 / DIFF003 | new dependency / dependency pin loosened | MEDIUM / LOW |
+| DIFF002 / DIFF004 | dependency version changed / removed | info only |
+| DIFF010 | a host the old version never named | LOW |
+| DIFF020 | `codeowners` changed | LOW |
+| DIFF030 | binary, script or archive added or changed (not analysed) | MEDIUM |
+| DIFF040 | new integration directory | MEDIUM |
+| DIFF050 | symlink, submodule or unextractable path: not audited | MEDIUM |
+| DIFF060 | a file holding existing risky calls was modified | LOW if HIGH or worse, else info |
+| DIFF031 / 032 / 033 | JavaScript changed / CI workflow changed / installs come from a release zip | info only |
+
+Versions are read with git plumbing (`ls-tree`, `cat-file`), never `git archive` or a checkout: a
+repository cannot hide a file with `export-ignore`, and no filter runs.
+
+**What a diff does not see:**
+- When `hacs.json` sets `zip_release`, users install the release asset, **not** this git tree. Nothing
+  checks that the two match (`DIFF033` says so). That was 13 of the 36 corpus repositories.
+- JavaScript is listed, not analysed.
+- A change that only alters the data reaching an existing risky call shows up as `DIFF060` at best.
 
 ## What it checks
 
@@ -85,13 +120,14 @@ integrations sampled from `hacs/default`, plus the maintainer's own six. It is t
 python calibration/run.py            # clone (shallow, read-only), scan, print tables
 python calibration/run.py --online   # same, with the OSV lookup
 python calibration/run.py --health   # same, with GitHub health (time-dependent, not in baseline.json)
+python calibration/diff_run.py       # diff the two latest releases of each: how noisy is a diff?
 ```
 
 Cloned sources are only parsed with `ast`, never imported or executed.
 
 ## Roadmap
 
-1. **Diff between versions** (the most valuable check: compromises happen on updates).
+1. Compare a release zip against its git tag.
 2. Optional LLM review of diffs (off by default, never lowers a score).
 3. Markdown and stable, versioned JSON output for a public registry.
 4. GitHub Action, then a thin Home Assistant integration.

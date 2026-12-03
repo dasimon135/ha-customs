@@ -29,6 +29,7 @@ class Finding:
     message: str
     file: str | None = None
     line: int | None = None
+    snippet: str | None = None  # the code behind the finding, when there is one
 
     def to_dict(self) -> dict:
         return {
@@ -37,6 +38,7 @@ class Finding:
             "message": self.message,
             "file": self.file,
             "line": self.line,
+            "snippet": self.snippet[:200] if self.snippet else None,
         }
 
 
