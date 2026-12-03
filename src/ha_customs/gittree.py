@@ -37,13 +37,19 @@ def git(repo: Path | None, *args: str, data: bytes | None = None) -> bytes:
     return proc.stdout
 
 
+def clone(repo: str, dest: Path) -> Path:
+    """Bare clone of a public GitHub repository (OWNER/REPO): nothing is checked out."""
+    git(None, "clone", "--quiet", "--bare", f"https://github.com/{repo}.git", str(dest))
+    return dest
+
+
 def resolve(repo: Path, ref: str) -> str:
     if ref.startswith("-"):
         raise GitError(f"invalid ref: {ref!r}")
     return git(repo, "rev-parse", "--verify", "--end-of-options", ref + "^{commit}").decode().strip()
 
 
-def _unsafe(path: str) -> bool:
+def unsafe_path(path: str) -> bool:
     parts = PurePosixPath(path).parts
     return path.startswith("/") or any(p in ("..", "") or p.lower() == ".git" or "\\" in p or ":" in p for p in parts)
 
@@ -63,7 +69,7 @@ def materialize(repo: Path, ref: str, dest: Path) -> Tree:
             tree.skipped[path] = "symbolic link: its target is not audited"
         elif mode == SUBMODULE:
             tree.skipped[path] = "git submodule: its content is not audited"
-        elif _unsafe(path):
+        elif unsafe_path(path):
             tree.skipped[path] = "unsafe path: not extracted"
         elif path.lower() in seen:
             # On a case-insensitive disk the second file would silently replace the first.

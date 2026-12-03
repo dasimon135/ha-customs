@@ -10,20 +10,17 @@ from __future__ import annotations
 import json
 import re
 import tempfile
-from collections import defaultdict
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from .gittree import GitError, Tree, git, materialize
+from . import health, release
+from .compare import WEB_SUFFIXES, is_binary, relative, subtract
+from .gittree import GitError, Tree, clone, materialize
 from .health import REPO_RE
 from .models import Finding, Report, Severity
 from .rules import deps
 from .scanner import find_integrations, scan
 
-BINARY_SUFFIXES = (".so", ".pyd", ".dll", ".dylib", ".exe", ".pyc", ".bin", ".wasm", ".whl", ".zip", ".tar", ".gz",
-                   ".sh")
-WEB_SUFFIXES = (".js", ".mjs", ".html", ".js.gz")
-MAGIC = (b"\x7fELF", b"MZ", b"\xcf\xfa\xed\xfe")
 REQ_NAME = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 
 
@@ -38,6 +35,7 @@ class DiffReport(Report):
     resolved: list[Finding] = field(default_factory=list)
     changed_files: dict[str, list[str]] = field(default_factory=dict)
     new_hosts: list[str] = field(default_factory=list)
+    release_audited: bool = False  # the new release archive was compared with its tag
 
     def to_dict(self) -> dict:
         return {
@@ -47,44 +45,11 @@ class DiffReport(Report):
             "score": self.score,
             "level": self.level,
             "new_hosts": self.new_hosts,
+            "release_audited": self.release_audited,
             "changed_files": self.changed_files,
             "findings": [f.to_dict() for f in self.findings],
             "resolved": [f.to_dict() for f in self.resolved],
         }
-
-
-def _relative(findings: list[Finding], root: Path) -> list[Finding]:
-    out = []
-    for f in findings:
-        if f.file:
-            f = replace(f, file=Path(f.file).relative_to(root).as_posix(),
-                        message=f.message.replace(str(root), "."))
-        out.append(f)
-    return out
-
-
-def _subtract(left: list[Finding], right: list[Finding]) -> tuple[list[Finding], list[Finding]]:
-    """Multiset difference both ways, ignoring line numbers; code that merely moved file cancels out."""
-
-    def unmatched(a: list[Finding], b: list[Finding], key) -> tuple[list[Finding], list[Finding]]:
-        pool: dict[tuple, list[Finding]] = defaultdict(list)
-        for f in b:
-            pool[key(f)].append(f)
-        rest = []
-        for f in a:
-            if pool.get(key(f)):
-                pool[key(f)].pop()
-            else:
-                rest.append(f)
-        return rest, [f for items in pool.values() for f in items]
-
-    new, gone = unmatched(right, left, lambda f: (f.rule_id, f.file, f.message, f.snippet))
-    # Second pass: identical code in another file is a move. Findings without a snippet are about a file itself.
-    movable_new = [f for f in new if f.snippet is not None]
-    movable_gone = [f for f in gone if f.snippet is not None]
-    still_new, still_gone = unmatched(movable_new, movable_gone, lambda f: (f.rule_id, f.message, f.snippet))
-    return ([f for f in new if f.snippet is None] + still_new,
-            [f for f in gone if f.snippet is None] + still_gone)
 
 
 def _manifest(integration: Path) -> dict | None:
@@ -130,19 +95,6 @@ def _manifest_changes(old: Path | None, new: Path, rel: str) -> list[Finding]:
     return out
 
 
-def _is_binary(path: Path, name: str) -> bool:
-    low = name.lower()
-    if low.endswith(".js.gz"):
-        return False
-    if low.endswith(BINARY_SUFFIXES):
-        return True
-    try:
-        head = path.read_bytes()[:1024]
-    except OSError:
-        return False
-    return head.startswith(MAGIC) and b"\0" in head
-
-
 def _file_changes(a: Tree, b: Tree, prefixes: list[str]) -> tuple[dict[str, list[str]], list[Finding]]:
     def inside(path: str) -> bool:
         return any(path.startswith(p) for p in prefixes)
@@ -157,7 +109,7 @@ def _file_changes(a: Tree, b: Tree, prefixes: list[str]) -> tuple[dict[str, list
     out = [Finding("DIFF050", Severity.MEDIUM, why, p) for p, why in sorted(b.skipped.items())
            if inside(p) and (p in touched or p not in a.skipped)]
     out += [Finding("DIFF030", Severity.MEDIUM, "binary, script or archive added or changed: not analysed", p)
-            for p in touched if p not in b.skipped and _is_binary(b.root / p, p)]
+            for p in touched if p not in b.skipped and is_binary(b.root / p, p)]
     web = [p for p in touched if p.lower().endswith(WEB_SUFFIXES)]
     if web:
         out.append(Finding("DIFF031", Severity.INFO,
@@ -187,13 +139,13 @@ def _prefix(integration: Path, root: Path) -> str:
 def diff_trees(a: Tree, b: Tree, online: bool = False, osv_fetch: deps.Fetcher | None = None) -> DiffReport:
     ra = scan(a.root, online=online, osv_fetch=osv_fetch)
     rb = scan(b.root, online=online, osv_fetch=osv_fetch)
-    before, after = _relative(ra.findings, a.root), _relative(rb.findings, b.root)
+    before, after = relative(ra.findings, a.root), relative(rb.findings, b.root)
 
     old = {_prefix(p, a.root): p for p in find_integrations(a.root)}
     new = {_prefix(p, b.root): p for p in find_integrations(b.root)}
     changed, extra = _file_changes(a, b, sorted(set(old) | set(new)))
 
-    added, resolved = _subtract([f for f in before if f.rule_id != "NET010"],
+    added, resolved = subtract([f for f in before if f.rule_id != "NET010"],
                                 [f for f in after if f.rule_id != "NET010"])
     # A lookup that failed on both sides is not "unchanged": the dependencies were not checked.
     added += [f for f in after if f.rule_id == "DEP000" and f not in added]
@@ -224,20 +176,56 @@ def diff_trees(a: Tree, b: Tree, online: bool = False, osv_fetch: deps.Fetcher |
     )
 
 
-def diff(target: str, ref_a: str, ref_b: str, online: bool = False, osv_fetch: deps.Fetcher | None = None) -> DiffReport:
-    """`target` is a local git repository, or OWNER/REPO on GitHub (cloned bare into a temp directory)."""
+def _release_findings(a: Tree, b: Tree, repo: str, ref_a: str, ref_b: str, work: Path,
+                      fetch: health.Fetcher | None, fetch_asset: release.Downloader | None) -> list[Finding] | None:
+    """What the new release archive adds beyond its tag, minus what the old one already did.
+    None when the new version does not install from an archive."""
+    if not release.hacs_settings(b).get("zip_release"):
+        return None
+    new = release.audit(b, repo, ref_b, work / "release-b", fetch, fetch_asset)
+    old = release.audit(a, repo, ref_a, work / "release-a", fetch, fetch_asset)
+    added, _ = subtract(old, new)
+    # "Not audited" is never old news.
+    return added + [f for f in new if f.rule_id == "ZIP000" and f not in added]
+
+
+def diff(
+    target: str,
+    ref_a: str,
+    ref_b: str,
+    online: bool = False,
+    osv_fetch: deps.Fetcher | None = None,
+    audit_release: bool = True,
+    github_repo: str | None = None,
+    github_fetch: health.Fetcher | None = None,
+    fetch_asset: release.Downloader | None = None,
+) -> DiffReport:
+    """`target` is a local git repository, or OWNER/REPO on GitHub (cloned bare into a temp directory).
+
+    For a GitHub repository (or when `github_repo` names it) that installs from a release archive, the
+    archives of both refs are compared with their tags.
+    """
     with tempfile.TemporaryDirectory(prefix="ha-customs-", ignore_cleanup_errors=True) as tmp:
         work = Path(tmp)
         if Path(target).is_dir():
             repo = Path(target)
         elif REPO_RE.match(target):
-            repo = work / "clone.git"
-            git(None, "clone", "--quiet", "--bare", f"https://github.com/{target}.git", str(repo))
+            repo = clone(target, work / "clone.git")
+            github_repo = github_repo or target
         else:
             raise GitError(f"not a directory nor OWNER/REPO: {target!r}")
         # Both sides use the same directory name so that a repo-root integration keeps one identity.
         a = materialize(repo, ref_a, work / "a" / "repo")
         b = materialize(repo, ref_b, work / "b" / "repo")
         report = diff_trees(a, b, online=online, osv_fetch=osv_fetch)
+        if audit_release and github_repo:
+            found = _release_findings(a, b, github_repo, ref_a, ref_b, work, github_fetch, fetch_asset)
+            if found is not None:
+                # ZIP000 on the new side means its archive was not read: keep saying so.
+                if not any(f.rule_id == "ZIP000" for f in found):
+                    # The warning that the archive is not audited no longer applies.
+                    report.findings = [f for f in report.findings if f.rule_id != "DIFF033"]
+                    report.release_audited = True
+                report.findings += found
     report.target, report.ref_a, report.ref_b = target, ref_a, ref_b
     return report

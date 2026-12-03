@@ -11,7 +11,8 @@ risk score with the evidence behind it.
 
 Early (v0.1). Implemented: manifest checks, AST-based code checks with import-alias resolution,
 writes outside the integration folder, network host inventory, optional OSV dependency lookup,
-optional GitHub project-health signals, **diff between two versions**, scoring, CLI.
+optional GitHub project-health signals, **diff between two versions**, **release zip against its tag**,
+scoring, CLI.
 
 ## Usage
 
@@ -63,10 +64,36 @@ Versions are read with git plumbing (`ls-tree`, `cat-file`), never `git archive`
 repository cannot hide a file with `export-ignore`, and no filter runs.
 
 **What a diff does not see:**
-- When `hacs.json` sets `zip_release`, users install the release asset, **not** this git tree. Nothing
-  checks that the two match (`DIFF033` says so). That was 13 of the 36 corpus repositories.
+- When `hacs.json` sets `zip_release`, users install the release asset, not this git tree. A diff of
+  a GitHub repository compares both; a diff of a local directory cannot (`DIFF033` says so).
 - JavaScript is listed, not analysed.
 - A change that only alters the data reaching an existing risky call shows up as `DIFF060` at best.
+
+## Release zip against its tag
+
+When `hacs.json` sets `zip_release`, users install a release asset that is uploaded separately from
+the git tag. Nothing forces them to match.
+
+```bash
+ha-customs release OWNER/REPO v1.3.0
+```
+
+`ha-customs diff OWNER/REPO old new` does this for both versions automatically (`--no-release` to skip)
+and reports only discrepancies the new archive adds.
+
+| rule | what | scored |
+|---|---|---|
+| ZIP001 / ZIP002 | file only in the zip / differing from the tag | Python or executable: HIGH, each. Other files: one grouped line, LOW at most (docs: info) |
+| ZIP002 | `manifest.json` declares other requirements / differs beyond `version` | HIGH / MEDIUM |
+| any code rule | found only in the zip's version of the code | as that rule |
+| ZIP005 | host named only in the zip | LOW |
+| ZIP006 | symlink, unsafe or duplicate entry in the zip | MEDIUM |
+| ZIP000 | the zip could not be audited: missing asset or bad archive (MEDIUM), lookup failed (info) | |
+| ZIP003 / ZIP004 / ZIP007 | tag files absent from the zip / only the version was set / no `zip_release` | info only |
+
+Line endings and JSON layout are ignored. The archive is never `extractall`ed, is size-bounded, and is
+downloaded without any token. On the corpus, 13 repositories install from a zip: 10 match their tag
+exactly or differ only in `version`, 3 add built frontends or other files, 1 of those an Android `.apk`.
 
 ## What it checks
 
@@ -121,16 +148,16 @@ python calibration/run.py            # clone (shallow, read-only), scan, print t
 python calibration/run.py --online   # same, with the OSV lookup
 python calibration/run.py --health   # same, with GitHub health (time-dependent, not in baseline.json)
 python calibration/diff_run.py       # diff the two latest releases of each: how noisy is a diff?
+python calibration/release_run.py    # compare each latest release zip with its tag
 ```
 
 Cloned sources are only parsed with `ast`, never imported or executed.
 
 ## Roadmap
 
-1. Compare a release zip against its git tag.
-2. Optional LLM review of diffs (off by default, never lowers a score).
-3. Markdown and stable, versioned JSON output for a public registry.
-4. GitHub Action, then a thin Home Assistant integration.
+1. Optional LLM review of diffs (off by default, never lowers a score).
+2. Markdown and stable, versioned JSON output for a public registry.
+3. GitHub Action, then a thin Home Assistant integration.
 
 ## Principles
 

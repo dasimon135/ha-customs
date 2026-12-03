@@ -4,6 +4,7 @@ import argparse
 import json
 import sys
 
+from . import release
 from .diff import diff
 from .gittree import GitError
 from .models import Finding
@@ -31,9 +32,18 @@ def main(argv: list[str] | None = None) -> int:
                    help="exit with code 1 if the score of what is new is above N")
     d.add_argument("--online", action="store_true",
                    help="look up pinned requirements on osv.dev (sends package names and versions only)")
+    d.add_argument("--no-release", action="store_true", help="do not compare release zips with their tags")
+    z = sub.add_parser("release", help="compare a release zip with its tag (zip_release repositories)")
+    z.add_argument("repo", help="OWNER/REPO on GitHub")
+    z.add_argument("tag")
+    z.add_argument("--json", action="store_true", help="JSON output")
+    z.add_argument("--fail-above", type=int, default=None, metavar="N",
+                   help="exit with code 1 if the risk score is above N")
     args = parser.parse_args(argv)
     if args.cmd == "diff":
         return _diff(args)
+    if args.cmd == "release":
+        return _release(args)
 
     report = scan(args.path, online=args.online, github_repo=args.github)
     if args.json:
@@ -58,9 +68,23 @@ def _print_findings(findings: list[Finding]) -> None:
         print(f"  [{f.severity.name:<8}] {f.rule_id} {f.message}  {loc}")
 
 
+def _release(args: argparse.Namespace) -> int:
+    try:
+        report = release.check(args.repo, args.tag)
+    except GitError as exc:
+        print(f"ha-customs: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(report.to_dict(), indent=2))
+    else:
+        print(f"{report.target}: release zip vs tag, risk {report.score}/100 ({report.level})")
+        _print_findings(report.findings)
+    return 1 if args.fail_above is not None and report.score > args.fail_above else 0
+
+
 def _diff(args: argparse.Namespace) -> int:
     try:
-        report = diff(args.repo, args.ref_a, args.ref_b, online=args.online)
+        report = diff(args.repo, args.ref_a, args.ref_b, online=args.online, audit_release=not args.no_release)
     except GitError as exc:
         # Not 1: a diff that could not run must not look like a verdict.
         print(f"ha-customs: {exc}", file=sys.stderr)
