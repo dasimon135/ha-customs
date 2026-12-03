@@ -372,7 +372,7 @@ def test_anthropic_keeps_only_what_the_fallback_model_wrote():
 def test_real_sdk_puts_the_expected_request_on_the_wire():
     """The installed SDK against a local transport: nothing leaves the machine."""
     anthropic = pytest.importorskip("anthropic")
-    httpx = pytest.importorskip("httpx")
+    httpx = pytest.importorskip("httpx2")  # the transport library of the SDK versions we accept
     seen = {}
     usage = {"input_tokens": 7, "output_tokens": 3}
     start = {"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-5", "content": [],
