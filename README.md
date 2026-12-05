@@ -102,11 +102,16 @@ language model can read for that. It is **off by default**, and the tool is full
 
 ```bash
 pip install -e ".[llm]"
-export ANTHROPIC_API_KEY=...                               # environment only, never written anywhere
+export HA_CUSTOMS_ANTHROPIC_API_KEY=...                    # environment only, never written anywhere
 ha-customs diff OWNER/REPO v1.2.0 v1.3.0 --llm --dry-run   # what would be sent, and the estimated cost
 ha-customs diff OWNER/REPO v1.2.0 v1.3.0 --llm
 ha-customs scan path/to/repo --llm
 ```
+
+The key is read from `HA_CUSTOMS_ANTHROPIC_API_KEY`, or from `ANTHROPIC_API_KEY` if the former is not
+set. Prefer the former: other tools read `ANTHROPIC_API_KEY` too. Claude Code, for one, ranks it
+[above a subscription login](https://code.claude.com/docs/en/authentication#authentication-precedence),
+so your coding sessions could end up billed to that API key.
 
 **Read this before trusting it.** The analysis is probabilistic. It can be wrong in both directions:
 report harmless code, and miss real malice. It can be fooled by a motivated attacker who writes code

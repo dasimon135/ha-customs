@@ -20,6 +20,11 @@ from ha_customs.llm import LLMError, LLMReply, Reviewer
 NL = chr(10)
 
 
+def without_keys(monkeypatch):
+    for name in llm_anthropic.KEY_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+
+
 class Fake:
     provider = "fake"
     model = "fake-1"
@@ -86,7 +91,7 @@ def test_dry_run_lists_what_would_leave_and_sends_nothing(theft):
 
 
 def test_dry_run_from_the_command_line_needs_no_key(theft, monkeypatch, capsys):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    without_keys(monkeypatch)
     assert main(["scan", str(theft), "--llm", "--dry-run", "--no-llm-cache"]) == 0
     captured = capsys.readouterr()
     assert "claude-opus-5-5" in captured.err and "nothing was sent" in captured.out
@@ -403,13 +408,38 @@ def test_real_sdk_puts_the_expected_request_on_the_wire():
 
 def test_missing_key_is_a_declared_failure(theft, monkeypatch):
     pytest.importorskip("anthropic")
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    without_keys(monkeypatch)
     report = review(theft, llm_anthropic.AnthropicClient())
-    assert report.llm.status == "failed: ANTHROPIC_API_KEY is not set" and report.score >= 15
+    assert report.llm.status.startswith("failed: no API key: set HA_CUSTOMS_ANTHROPIC_API_KEY")
+    assert report.score >= 15
+
+
+@pytest.mark.parametrize(
+    ("own", "shared", "used"),
+    [("own-key", "shared-key", "own-key"), ("own-key", None, "own-key"), (None, "shared-key", "shared-key"),
+     ("", "shared-key", "shared-key")],
+    ids=["own-wins", "own-only", "shared-only", "own-empty"],
+)
+def test_which_key_is_handed_to_the_sdk(monkeypatch, own, shared, used):
+    anthropic = pytest.importorskip("anthropic")
+    without_keys(monkeypatch)
+    for name, value in zip(llm_anthropic.KEY_VARIABLES, (own, shared), strict=True):
+        if value is not None:
+            monkeypatch.setenv(name, value)
+    built = {}
+
+    def construct(**kwargs):
+        built.update(kwargs)
+        return sdk(message(), {})
+
+    monkeypatch.setattr(anthropic, "Anthropic", construct)
+    llm_anthropic.AnthropicClient().complete("s", "u", llm.SCHEMA)
+    assert built == {"api_key": used}
 
 
 def test_the_key_is_never_written(theft, tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-sentinel-value")
+    for name in llm_anthropic.KEY_VARIABLES:
+        monkeypatch.setenv(name, "sk-ant-sentinel-value")
     fake = Fake({"findings": [entry()]})
     monkeypatch.setattr(llm_anthropic.AnthropicClient, "complete", lambda self, s, u, j: fake.complete(s, u, j))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "cache"))

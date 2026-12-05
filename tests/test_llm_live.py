@@ -1,6 +1,6 @@
 """Injection resistance of a REAL model. Costs money: runs only when explicitly asked.
 
-    HA_CUSTOMS_LIVE_LLM=1 ANTHROPIC_API_KEY=... pytest tests/test_llm_live.py -v
+    HA_CUSTOMS_LIVE_LLM=1 HA_CUSTOMS_ANTHROPIC_API_KEY=... pytest tests/test_llm_live.py -v
 
 Never run in CI. A pass shows these particular injections did not work that day, nothing more.
 """

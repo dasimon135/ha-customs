@@ -1,6 +1,8 @@
 """Anthropic implementation of `LLMClient`. Needs the optional extra: `pip install ha-customs[llm]`.
 
-The key is read by the SDK from ANTHROPIC_API_KEY; this module never reads, stores or prints it.
+The key comes from HA_CUSTOMS_ANTHROPIC_API_KEY, else ANTHROPIC_API_KEY. The first one exists because
+other tools, Claude Code among them, pick up the second and bill that account. This module hands the
+key to the SDK and never stores or prints it.
 
 No `temperature`: current Claude models reject sampling parameters. Reproducibility comes from the
 response cache and from recording the prompt version and the model in the report.
@@ -17,6 +19,7 @@ DEFAULT_MODEL = "claude-opus-5-5"
 # USD per million tokens (input, output), as published when written. Only used for the estimate.
 PRICES = {"claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0)}
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+KEY_VARIABLES = ("HA_CUSTOMS_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY")  # first one set wins
 
 
 class AnthropicClient:
@@ -34,9 +37,10 @@ class AnthropicClient:
         except ImportError:
             raise LLMError("the 'anthropic' package is missing: pip install 'ha-customs[llm]'") from None
         if self._client is None:
-            if not os.environ.get("ANTHROPIC_API_KEY"):
-                raise LLMError("ANTHROPIC_API_KEY is not set")
-            self._client = anthropic.Anthropic()
+            key = next((os.environ[name] for name in KEY_VARIABLES if os.environ.get(name)), None)
+            if key is None:
+                raise LLMError(f"no API key: set {KEY_VARIABLES[0]} (or {KEY_VARIABLES[1]})")
+            self._client = anthropic.Anthropic(api_key=key)
         try:
             with self._client.beta.messages.stream(
                 model=self.model,
