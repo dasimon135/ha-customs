@@ -12,14 +12,15 @@ risk score with the evidence behind it.
 Early (v0.1). Implemented: manifest checks, AST-based code checks with import-alias resolution,
 writes outside the integration folder, network host inventory, optional OSV dependency lookup,
 optional GitHub project-health signals, **diff between two versions**, **release zip against its tag**,
-**optional LLM review** (off by default), scoring, CLI.
+**optional LLM review** (off by default), scoring, CLI, **versioned JSON and Markdown reports**.
 
 ## Usage
 
 ```bash
 pip install -e ".[dev]"
 ha-customs scan path/to/repo                   # human-readable
-ha-customs scan path/to/repo --json            # machine-readable
+ha-customs scan path/to/repo --json            # machine-readable (same as --format json)
+ha-customs scan path/to/repo --format markdown # for a page or a pull request comment
 ha-customs scan path/to/repo --fail-above 24   # CI gate
 ha-customs scan path/to/repo --online          # also look up pinned requirements on osv.dev
 ha-customs scan path/to/repo --github OWNER/REPO   # also add project-health signals from GitHub
@@ -154,6 +155,28 @@ and check the real SDK's request against a local transport. They prove the guara
 cannot prove that a real model resists prompt injection; `tests/test_llm_live.py` asks one, costs
 money, and only runs with `HA_CUSTOMS_LIVE_LLM=1`.
 
+## Report formats
+
+`--format text` (default) is for a terminal. `--format json` (or `--json`) and `--format markdown`
+work with `scan`, `diff` and `release`.
+
+**JSON** follows [`report.schema.json`](src/ha_customs/report.schema.json), shipped in the package.
+Every report starts with `schema_version` (an integer, `1` today), `kind` (`scan`, `diff` or
+`release`) and `tool` (name and version). The contract for anyone storing these reports:
+
+- Within a `schema_version`, fields are only ever added. Renaming or removing a field, or changing
+  what one means, bumps it. Ignore fields you do not know.
+- Output is deterministic: the same input gives the same bytes. Findings are sorted (most severe
+  first, then file, line and rule). There is no timestamp; stamp reports when you store them.
+- Paths are relative and use `/`. A local `scan` reports them inside the scanned folder, never
+  where that folder sits on the machine. Files from a release archive carry a `zip:` prefix.
+- `message` and `snippet` quote the audited repository: treat them as untrusted text.
+- `llm` is `null` unless `--llm` ran, and its score is never folded into the top-level `score`.
+
+**Markdown** is for people: a registry page, a pull request comment. Everything quoted from the
+audited repository is escaped or put in code spans, so it cannot add a link, an image, HTML, a
+GitHub mention or an issue reference to the page. Checked against GitHub's own renderer.
+
 ## What it checks
 
 | rule | what | scored |
@@ -214,8 +237,8 @@ Cloned sources are only parsed with `ast`, never imported or executed.
 
 ## Roadmap
 
-1. Markdown and stable, versioned JSON output for a public registry.
-2. GitHub Action, then a thin Home Assistant integration.
+1. GitHub Action that audits each release.
+2. A thin Home Assistant integration: risk sensors, a Repair on a risky update, a `customs.scan` service.
 
 ## Principles
 

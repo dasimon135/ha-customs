@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dasimon135/ha-customs/blob/main/src/ha_customs/report.schema.json",
+  "title": "ha-customs report, schema version 1",
+  "description": "Output of `ha-customs scan|diff|release --format json`. Within a schema_version, fields are only ever added: consumers must ignore fields they do not know.",
+  "type": "object",
+  "required": ["schema_version", "kind", "tool", "target", "score", "level", "llm", "findings"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "kind": {"enum": ["scan", "diff", "release"]},
+    "tool": {
+      "type": "object",
+      "required": ["name", "version"],
+      "properties": {"name": {"const": "ha-customs"}, "version": {"type": "string"}}
+    },
+    "target": {"type": "string", "description": "what was audited, as given on the command line"},
+    "score": {"$ref": "#/$defs/score"},
+    "level": {"enum": ["low", "medium", "high"]},
+    "llm": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/llm"}]},
+    "findings": {"$ref": "#/$defs/findings"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"kind": {"enum": ["scan", "release"]}}},
+      "then": {
+        "required": ["hosts", "health"],
+        "properties": {
+          "hosts": {
+            "type": "object",
+            "description": "public hosts named in URL literals, with occurrence counts",
+            "additionalProperties": {"type": "integer", "minimum": 1}
+          },
+          "health": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/health"}]}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"kind": {"const": "diff"}}},
+      "then": {
+        "required": ["from", "to", "new_hosts", "release_audited", "changed_files", "resolved"],
+        "properties": {
+          "from": {"$ref": "#/$defs/version"},
+          "to": {"$ref": "#/$defs/version"},
+          "new_hosts": {"type": "array", "items": {"type": "string"}},
+          "release_audited": {"type": "boolean"},
+          "changed_files": {
+            "type": "object",
+            "additionalProperties": {"type": "array", "items": {"type": "string"}}
+          },
+          "resolved": {"$ref": "#/$defs/findings"}
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "score": {"type": "integer", "minimum": 0, "maximum": 100},
+    "findings": {
+      "type": "array",
+      "description": "most severe first, then by file, line and rule",
+      "items": {"$ref": "#/$defs/finding"}
+    },
+    "finding": {
+      "type": "object",
+      "required": ["rule_id", "severity", "message", "file", "line", "snippet", "source", "confidence"],
+      "properties": {
+        "rule_id": {"type": "string", "pattern": "^[A-Z]+[0-9]{3}$"},
+        "severity": {"enum": ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"]},
+        "message": {"type": "string", "description": "may quote the audited code: untrusted text"},
+        "file": {"type": ["string", "null"], "description": "relative, with / separators; zip: prefix for a release archive"},
+        "line": {"type": ["integer", "null"], "minimum": 1},
+        "snippet": {"type": ["string", "null"], "maxLength": 200, "description": "untrusted text"},
+        "source": {"enum": ["static", "llm"]},
+        "confidence": {"type": ["string", "null"], "description": "only for llm findings"}
+      }
+    },
+    "version": {
+      "type": "object",
+      "required": ["ref", "sha", "score"],
+      "properties": {
+        "ref": {"type": "string"},
+        "sha": {"type": "string"},
+        "score": {"$ref": "#/$defs/score", "description": "whole-version score"}
+      }
+    },
+    "health": {
+      "type": "object",
+      "description": "raw GitHub facts; only repo is present when the lookup failed",
+      "required": ["repo"],
+      "properties": {
+        "repo": {"type": "string"},
+        "archived": {"type": "boolean"},
+        "fork": {"type": "boolean"},
+        "stars": {"type": ["integer", "null"]},
+        "last_commit": {"type": ["string", "null"]},
+        "contributors": {"type": ["integer", "null"]},
+        "has_release": {"type": "boolean"},
+        "has_tag": {"type": "boolean"},
+        "owner_type": {"type": ["string", "null"]},
+        "owner_created": {"type": ["string", "null"]},
+        "ha_min": {"description": "the homeassistant value of hacs.json, as written there"},
+        "ha_current": {"type": ["string", "null"]}
+      }
+    },
+    "llm": {
+      "type": "object",
+      "description": "a complement: never part of the top-level score",
+      "required": ["status", "score", "provider", "model", "served_model", "prompt_version", "cached",
+                   "input_tokens", "output_tokens", "sent", "not_sent", "rejected", "findings"],
+      "properties": {
+        "status": {"type": "string"},
+        "score": {"$ref": "#/$defs/score"},
+        "provider": {"type": "string"},
+        "model": {"type": "string"},
+        "served_model": {"type": ["string", "null"]},
+        "prompt_version": {"type": "string"},
+        "cached": {"type": "boolean"},
+        "input_tokens": {"type": "integer", "minimum": 0},
+        "output_tokens": {"type": "integer", "minimum": 0},
+        "sent": {"type": "array", "items": {"type": "string"}},
+        "not_sent": {"type": "array", "items": {"type": "string"}},
+        "rejected": {"type": "array", "items": {"type": "string"}},
+        "findings": {
+          "type": "array",
+          "items": {"allOf": [{"$ref": "#/$defs/finding"}, {"properties": {"source": {"const": "llm"}}}]}
+        }
+      }
+    }
+  }
+}

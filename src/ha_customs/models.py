@@ -2,6 +2,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import IntEnum
+from pathlib import Path
+
+# Major version of the JSON report layout (`report.schema.json`). Adding a field keeps it; renaming,
+# removing or changing the meaning of one bumps it. Consumers must ignore fields they do not know.
+SCHEMA_VERSION = 1
 
 
 class Severity(IntEnum):
@@ -33,12 +38,16 @@ class Finding:
     source: str = "static"  # or "llm": probabilistic, kept apart from the deterministic findings
     confidence: str | None = None  # only for model findings
 
-    def to_dict(self) -> dict:
+    def to_dict(self, root: str | None = None) -> dict:
+        file, message = self.file, self.message
+        if root and file and Path(file).is_relative_to(root):
+            # A local scan: report paths inside the scanned folder, not where it sits on this machine.
+            file, message = Path(file).relative_to(root).as_posix(), message.replace(root, ".")
         return {
             "rule_id": self.rule_id,
             "severity": self.severity.name,
-            "message": self.message,
-            "file": self.file,
+            "message": message,
+            "file": file,
             "line": self.line,
             "snippet": self.snippet[:200] if self.snippet else None,
             "source": self.source,
@@ -81,8 +90,13 @@ class LLMResult:
             "sent": self.sent,
             "not_sent": self.not_sent,
             "rejected": self.rejected,
-            "findings": [f.to_dict() for f in self.findings],
+            "findings": [f.to_dict() for f in ordered(self.findings)],
         }
+
+
+def ordered(findings: list[Finding]) -> list[Finding]:
+    """Most severe first, then by place: the same input always serialises the same way."""
+    return sorted(findings, key=lambda f: (-f.severity, f.file or "", f.line or 0, f.rule_id, f.message))
 
 
 @dataclass
@@ -91,6 +105,8 @@ class Report:
     findings: list[Finding] = field(default_factory=list)
     health: dict | None = None  # raw GitHub facts when `--github` was used
     llm: LLMResult | None = None  # model review when `--llm` was used
+    kind: str = "scan"  # "scan", "diff" or "release": which layout `to_dict` produces
+    root: str | None = None  # the local folder scanned; JSON paths are relative to it
 
     @property
     def score(self) -> int:
@@ -116,13 +132,19 @@ class Report:
             return "medium"
         return "low"
 
+    def header(self) -> dict:
+        from . import __version__
+
+        return {"schema_version": SCHEMA_VERSION, "kind": self.kind,
+                "tool": {"name": "ha-customs", "version": __version__}}
+
     def to_dict(self) -> dict:
-        return {
+        return self.header() | {
             "target": self.target,
             "score": self.score,
             "level": self.level,
             "hosts": self.hosts,
             "health": self.health,
             "llm": self.llm.to_dict() if self.llm else None,
-            "findings": [f.to_dict() for f in self.findings],
+            "findings": [f.to_dict(self.root) for f in ordered(self.findings)],
         }

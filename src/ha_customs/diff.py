@@ -17,7 +17,7 @@ from . import health, llm, release
 from .compare import WEB_SUFFIXES, is_binary, relative, subtract
 from .gittree import GitError, Tree, clone, materialize
 from .health import REPO_RE
-from .models import Finding, Report, Severity
+from .models import Finding, Report, Severity, ordered
 from .rules import deps
 from .scanner import find_integrations, scan
 
@@ -36,9 +36,10 @@ class DiffReport(Report):
     changed_files: dict[str, list[str]] = field(default_factory=dict)
     new_hosts: list[str] = field(default_factory=list)
     release_audited: bool = False  # the new release archive was compared with its tag
+    kind: str = "diff"
 
     def to_dict(self) -> dict:
-        return {
+        return self.header() | {
             "target": self.target,
             "from": {"ref": self.ref_a, "sha": self.sha_a, "score": self.score_before},
             "to": {"ref": self.ref_b, "sha": self.sha_b, "score": self.score_after},
@@ -48,8 +49,8 @@ class DiffReport(Report):
             "release_audited": self.release_audited,
             "llm": self.llm.to_dict() if self.llm else None,
             "changed_files": self.changed_files,
-            "findings": [f.to_dict() for f in self.findings],
-            "resolved": [f.to_dict() for f in self.resolved],
+            "findings": [f.to_dict() for f in ordered(self.findings)],
+            "resolved": [f.to_dict() for f in ordered(self.resolved)],
         }
 
 

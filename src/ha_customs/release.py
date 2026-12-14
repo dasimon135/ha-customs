@@ -271,7 +271,7 @@ def check(repo: str, tag: str, fetch: health.Fetcher | None = None, fetch_asset:
     with tempfile.TemporaryDirectory(prefix="ha-customs-", ignore_cleanup_errors=True) as tmp:
         work = Path(tmp)
         tree = materialize(clone(repo, work / "clone.git"), tag, work / "tag" / "repo")
-        report = Report(target=f"{repo} {tag}")
+        report = Report(target=f"{repo} {tag}", kind="release")
         if not hacs_settings(tree).get("zip_release"):
             report.findings.append(Finding("ZIP007", Severity.INFO,
                                            "no zip_release: installs come from the tag itself, nothing to compare"))

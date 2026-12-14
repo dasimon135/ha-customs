@@ -25,7 +25,7 @@ def scan(
     now: datetime | None = None,
 ) -> Report:
     root = Path(path)
-    report = Report(target=str(root))
+    report = Report(target=str(root), root=str(root))
     integrations = find_integrations(root) if root.is_dir() else []
     for integ in integrations:
         for rule in ALL_RULES:
