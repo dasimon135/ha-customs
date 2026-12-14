@@ -59,8 +59,9 @@ def render(report: Report) -> str:
 
 def _diff_summary(report: Report) -> list[str]:
     counts = ", ".join(f"{len(v)} {k}" for k, v in report.changed_files.items()) or "none"
+    start = f"From {code(report.ref_a)} ({code(report.sha_a[:12])})" if report.ref_a else "First release: nothing before"
     return [
-        f"From {code(report.ref_a)} ({code(report.sha_a[:12])}) to {code(report.ref_b)} ({code(report.sha_b[:12])}).",
+        f"{start} to {code(report.ref_b)} ({code(report.sha_b[:12])}).",
         "",
         (f"**New risk {report.score}/100 ({report.level}).** Whole-version score "
          f"{report.score_before} to {report.score_after}. Integration files: {counts}."),

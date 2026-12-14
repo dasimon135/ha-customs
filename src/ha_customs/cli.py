@@ -32,17 +32,27 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--online", action="store_true",
                    help="look up pinned requirements on osv.dev (sends package names and versions only)")
     d.add_argument("--no-release", action="store_true", help="do not compare release zips with their tags")
+    u = sub.add_parser("update", help="what changes for users updating to a release (diff from the previous one)")
+    u.add_argument("repo", help="OWNER/REPO on GitHub")
+    u.add_argument("tag", help="the new release")
+    u.add_argument("--previous", metavar="REF",
+                   help="compare with this ref instead of the previous release found on GitHub")
+    u.add_argument("--fail-above", type=int, default=None, metavar="N",
+                   help="exit with code 1 if the score of what is new is above N")
+    u.add_argument("--online", action="store_true",
+                   help="look up pinned requirements on osv.dev (sends package names and versions only)")
     z = sub.add_parser("release", help="compare a release zip with its tag (zip_release repositories)")
     z.add_argument("repo", help="OWNER/REPO on GitHub")
     z.add_argument("tag")
     z.add_argument("--fail-above", type=int, default=None, metavar="N",
                    help="exit with code 1 if the risk score is above N")
-    for command in (p, d, z):
+    for command in (p, d, u, z):
+        command.add_argument("--save-json", metavar="PATH", help="also write the JSON report to PATH")
         out = command.add_mutually_exclusive_group()
         out.add_argument("--format", choices=("text", "json", "markdown"), default="text",
                          help="json follows report.schema.json (versioned); markdown is for people")
         out.add_argument("--json", dest="format", action="store_const", const="json", help="same as --format json")
-    for command in (p, d):
+    for command in (p, d, u):
         command.add_argument("--llm", action="store_true",
                              help="also ask a language model to read the code (sends it to the provider; off by default)")
         command.add_argument("--dry-run", action="store_true",
@@ -54,6 +64,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if getattr(args, "dry_run", False) and not args.llm:
         parser.error("--dry-run only makes sense with --llm")
+    if args.cmd == "update":
+        return _update(args)
     if args.cmd == "diff":
         return _diff(args)
     if args.cmd == "release":
@@ -62,7 +74,7 @@ def main(argv: list[str] | None = None) -> int:
     report = scan(args.path, online=args.online, github_repo=args.github)
     if reviewer := _reviewer(args):
         reviewer.review(report, *llm.scan_documents(Path(args.path), report.findings))
-    if not _emitted(report, args.format):
+    if not _emitted(report, args.format, args.save_json):
         print(f"{report.target}: risk {report.score}/100 ({report.level})")
         _print_findings(report.findings)
         if report.health:
@@ -77,8 +89,10 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def _emitted(report: Report, fmt: str) -> bool:
+def _emitted(report: Report, fmt: str, save_json: str | None = None) -> bool:
     """Print the machine or Markdown form; False means the caller prints the text form."""
+    if save_json:
+        Path(save_json).write_text(json.dumps(report.to_dict(), indent=2) + "\n", encoding="utf-8")
     if fmt == "json":
         print(json.dumps(report.to_dict(), indent=2))
     elif fmt == "markdown":
@@ -128,10 +142,21 @@ def _release(args: argparse.Namespace) -> int:
     except GitError as exc:
         print(f"ha-customs: {exc}", file=sys.stderr)
         return 2
-    if not _emitted(report, args.format):
+    if not _emitted(report, args.format, args.save_json):
         print(f"{report.target}: release zip vs tag, risk {report.score}/100 ({report.level})")
         _print_findings(report.findings)
     return 1 if args.fail_above is not None and report.score > args.fail_above else 0
+
+
+def _update(args: argparse.Namespace) -> int:
+    if args.previous is None:
+        try:
+            args.previous = release.previous(args.repo, args.tag)
+        except (OSError, ValueError) as exc:
+            print(f"ha-customs: {exc}", file=sys.stderr)
+            return 2
+    args.ref_a, args.ref_b, args.no_release = args.previous, args.tag, False
+    return _diff(args)
 
 
 def _diff(args: argparse.Namespace) -> int:
@@ -142,9 +167,9 @@ def _diff(args: argparse.Namespace) -> int:
         # Not 1: a diff that could not run must not look like a verdict.
         print(f"ha-customs: {exc}", file=sys.stderr)
         return 2
-    if not _emitted(report, args.format):
+    if not _emitted(report, args.format, args.save_json):
         counts = ", ".join(f"{len(v)} {k}" for k, v in report.changed_files.items())
-        print(f"{report.target} {report.ref_a} -> {report.ref_b}: new risk {report.score}/100 ({report.level})")
+        print(f"{report.target} {report.ref_a or '(first release)'} -> {report.ref_b}: new risk {report.score}/100 ({report.level})")
         print(f"  whole-version score {report.score_before} -> {report.score_after}; integration files: {counts}")
         _print_findings(report.findings)
         if report.resolved:

@@ -41,7 +41,8 @@ class DiffReport(Report):
     def to_dict(self) -> dict:
         return self.header() | {
             "target": self.target,
-            "from": {"ref": self.ref_a, "sha": self.sha_a, "score": self.score_before},
+            # ref and sha are null for a first release: there is nothing to come from.
+            "from": {"ref": self.ref_a or None, "sha": self.sha_a or None, "score": self.score_before},
             "to": {"ref": self.ref_b, "sha": self.sha_b, "score": self.score_after},
             "score": self.score,
             "level": self.level,
@@ -178,14 +179,24 @@ def diff_trees(a: Tree, b: Tree, online: bool = False, osv_fetch: deps.Fetcher |
     )
 
 
-def _release_findings(a: Tree, b: Tree, repo: str, ref_a: str, ref_b: str, work: Path,
+# Rules that only mean something relative to an older version.
+CHANGE_ONLY = {"DIFF001", "DIFF002", "DIFF003", "DIFF004", "DIFF010", "DIFF020", "DIFF040", "DIFF060"}
+
+
+def _nothing(dest: Path) -> Tree:
+    """The empty side of a first release."""
+    dest.mkdir(parents=True, exist_ok=True)
+    return Tree("", dest)
+
+
+def _release_findings(a: Tree, b: Tree, repo: str, ref_a: str | None, ref_b: str, work: Path,
                       fetch: health.Fetcher | None, fetch_asset: release.Downloader | None) -> list[Finding] | None:
     """What the new release archive adds beyond its tag, minus what the old one already did.
     None when the new version does not install from an archive."""
     if not release.hacs_settings(b).get("zip_release"):
         return None
     new = release.audit(b, repo, ref_b, work / "release-b", fetch, fetch_asset)
-    old = release.audit(a, repo, ref_a, work / "release-a", fetch, fetch_asset)
+    old = release.audit(a, repo, ref_a, work / "release-a", fetch, fetch_asset) if ref_a else []
     added, _ = subtract(old, new)
     # "Not audited" is never old news.
     return added + [f for f in new if f.rule_id == "ZIP000" and f not in added]
@@ -193,7 +204,7 @@ def _release_findings(a: Tree, b: Tree, repo: str, ref_a: str, ref_b: str, work:
 
 def diff(
     target: str,
-    ref_a: str,
+    ref_a: str | None,
     ref_b: str,
     online: bool = False,
     osv_fetch: deps.Fetcher | None = None,
@@ -206,7 +217,7 @@ def diff(
     """`target` is a local git repository, or OWNER/REPO on GitHub (cloned bare into a temp directory).
 
     For a GitHub repository (or when `github_repo` names it) that installs from a release archive, the
-    archives of both refs are compared with their tags.
+    archives of both refs are compared with their tags. `ref_a` None is a first release: everything is new.
     """
     with tempfile.TemporaryDirectory(prefix="ha-customs-", ignore_cleanup_errors=True) as tmp:
         work = Path(tmp)
@@ -218,9 +229,12 @@ def diff(
         else:
             raise GitError(f"not a directory nor OWNER/REPO: {target!r}")
         # Both sides use the same directory name so that a repo-root integration keeps one identity.
-        a = materialize(repo, ref_a, work / "a" / "repo")
+        a = materialize(repo, ref_a, work / "a" / "repo") if ref_a else _nothing(work / "a" / "repo")
         b = materialize(repo, ref_b, work / "b" / "repo")
         report = diff_trees(a, b, online=online, osv_fetch=osv_fetch)
+        if not ref_a:
+            # Against nothing, every dependency, host and directory is "new": that is a scan, not news.
+            report.findings = [f for f in report.findings if f.rule_id not in CHANGE_ONLY]
         if audit_release and github_repo:
             found = _release_findings(a, b, github_repo, ref_a, ref_b, work, github_fetch, fetch_asset)
             if found is not None:
@@ -233,5 +247,5 @@ def diff(
         if reviewer:
             docs, left_out = llm.diff_documents(a, b, report.changed_files, report.findings, work / "release-b" / "zip")
             reviewer.review(report, docs, left_out)
-    report.target, report.ref_a, report.ref_b = target, ref_a, ref_b
+    report.target, report.ref_a, report.ref_b = target, ref_a or "", ref_b
     return report

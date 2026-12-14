@@ -264,6 +264,24 @@ def audit(
     return compare(tree, data, work)
 
 
+def previous(repo: str, tag: str, fetch: health.Fetcher | None = None) -> str | None:
+    """The release users update from to reach `tag`: the one published just before it, and a stable one
+    when `tag` is stable (beta testers came from anywhere). None for a first release. Drafts never count.
+    Raises OSError when GitHub cannot be read: an unknown starting point must not look like a first release.
+    """
+    listing = (fetch or health.github_fetch)(f"{health.API}/repos/{repo}/releases?per_page=100")
+    if not isinstance(listing, list):
+        raise OSError(f"could not list the releases of {repo}")
+    releases = sorted((r for r in listing if isinstance(r, dict) and not r.get("draft") and r.get("published_at")
+                       and isinstance(r.get("tag_name"), str)), key=lambda r: r["published_at"])
+    current = next((r for r in releases if r["tag_name"] == tag), None)
+    before = [r for r in releases if r is not current
+              and (current is None or r["published_at"] < current["published_at"])]
+    if current is not None and not current.get("prerelease"):
+        before = [r for r in before if not r.get("prerelease")]
+    return before[-1]["tag_name"] if before else None
+
+
 def check(repo: str, tag: str, fetch: health.Fetcher | None = None, fetch_asset: Downloader | None = None) -> Report:
     """Standalone audit of one release of OWNER/REPO."""
     if not health.REPO_RE.match(repo):

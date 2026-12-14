@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Lint and tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      # The llm extra installs the Anthropic SDK so its request shape is tested against a local
+      # transport. No test calls an API: test_llm_live.py only runs with HA_CUSTOMS_LIVE_LLM=1.
+      # ruff is pinned: its default rule set grows between releases.
+      - run: python -m pip install --disable-pip-version-check -e ".[dev,llm]" ruff==0.17.6
+      - run: ruff check src tests
+      - run: python -m pytest -q
+
+  action:
+    name: Action on ${{ matrix.case.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        case:
+          - {name: an update with a release zip, repository: dasimon135/daikin_madoka, tag: v3.15.1, previous: v3.15.0}
+          - {name: a first release, repository: dasimon135/ha-bluesight, tag: v0.3.0, previous: ""}
+    steps:
+      - uses: actions/checkout@v4
+      - id: audit
+        uses: ./
+        with:
+          repository: ${{ matrix.case.repository }}
+          tag: ${{ matrix.case.tag }}
+          fail-above: "50"
+      - name: Check the outputs
+        env:
+          SCORE: ${{ steps.audit.outputs.score }}
+          LEVEL: ${{ steps.audit.outputs.level }}
+          PREVIOUS: ${{ steps.audit.outputs.previous }}
+          EXPECTED: ${{ matrix.case.previous }}
+          REPORT: ${{ steps.audit.outputs.report }}
+        run: |
+          test "$PREVIOUS" = "$EXPECTED"
+          case "$LEVEL" in low|medium|high) ;; *) exit 1 ;; esac
+          python -m pip install --quiet --disable-pip-version-check jsonschema
+          python - "$REPORT" <<'EOF'
+          import json, sys
+          import jsonschema
+          schema = json.load(open("src/ha_customs/report.schema.json", encoding="utf-8"))
+          jsonschema.validate(json.load(open(sys.argv[1], encoding="utf-8")), schema)
+          print("report valid against report.schema.json")
+          EOF

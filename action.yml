@@ -1,0 +1,123 @@
+name: ha-customs release audit
+description: >-
+  What changes in the risk profile for users updating a Home Assistant custom integration to a
+  release: new risky code, dependencies, hosts, and a release zip that differs from its tag.
+author: dasimon135
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  repository:
+    description: OWNER/REPO of a public GitHub repository.
+    default: ${{ github.repository }}
+  tag:
+    description: The release to audit. Set it when the workflow is not triggered by a release event.
+    default: ${{ github.event.release.tag_name }}
+  previous:
+    description: Compare with this ref instead of the previous release found on GitHub.
+    default: ""
+  fail-above:
+    description: Fail the step when the score of what is new is above this number. Empty never fails on the score.
+    default: ""
+  online:
+    description: Also look up pinned requirements on osv.dev (sends package names and versions only).
+    default: "false"
+  python-version:
+    description: Python used to run ha-customs (3.12 or newer).
+    default: "3.12"
+  artifact-name:
+    description: Name of the uploaded artifact holding the JSON and Markdown reports.
+    default: ha-customs-report
+  token:
+    description: Token for api.github.com (rate limit only; read access is enough).
+    default: ${{ github.token }}
+
+outputs:
+  score:
+    description: Score of what is new, 0 to 100.
+    value: ${{ steps.audit.outputs.score }}
+  level:
+    description: low, medium or high.
+    value: ${{ steps.audit.outputs.level }}
+  previous:
+    description: The ref the release was compared with; empty for a first release.
+    value: ${{ steps.audit.outputs.previous }}
+  report:
+    description: Path of the JSON report (report.schema.json).
+    value: ${{ steps.audit.outputs.report }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install ha-customs
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: python -m pip install --quiet --disable-pip-version-check "$ACTION_PATH"
+
+    - name: Audit the release
+      id: audit
+      shell: bash
+      # Inputs reach the script as environment variables, never pasted into it.
+      env:
+        REPO: ${{ inputs.repository }}
+        TAG: ${{ inputs.tag }}
+        PREVIOUS: ${{ inputs.previous }}
+        FAIL_ABOVE: ${{ inputs.fail-above }}
+        ONLINE: ${{ inputs.online }}
+        GITHUB_TOKEN: ${{ inputs.token }}
+      run: |
+        if [ -z "$TAG" ]; then
+          echo "::error::no release tag: set the 'tag' input" && exit 2
+        fi
+        out="$RUNNER_TEMP/ha-customs"
+        mkdir -p "$out"
+        args=(update "$REPO" "$TAG" --format markdown --save-json "$out/report.json")
+        if [ -n "$PREVIOUS" ]; then args+=(--previous "$PREVIOUS"); fi
+        if [ -n "$FAIL_ABOVE" ]; then args+=(--fail-above "$FAIL_ABOVE"); fi
+        if [ "$ONLINE" = "true" ]; then args+=(--online); fi
+        set +e
+        ha-customs "${args[@]}" > "$out/report.md"
+        code=$?
+        set -e
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        if [ -s "$out/report.json" ]; then
+          cat "$out/report.md" >> "$GITHUB_STEP_SUMMARY"
+          python - "$out/report.json" >> "$GITHUB_OUTPUT" <<'EOF'
+        import json, sys
+        report = json.load(open(sys.argv[1], encoding="utf-8"))
+        print(f"score={report['score']}")
+        print(f"level={report['level']}")
+        print(f"previous={report['from']['ref'] or ''}")
+        print(f"report={sys.argv[1]}")
+        EOF
+        else
+          echo "ha-customs could not audit $REPO $TAG (exit $code): see the log above. This is not a verdict." >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+    - name: Keep the reports
+      if: always() && steps.audit.outputs.report != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ runner.temp }}/ha-customs/report.*
+
+    - name: Verdict
+      if: always()
+      shell: bash
+      env:
+        CODE: ${{ steps.audit.outputs.exit-code }}
+        SCORE: ${{ steps.audit.outputs.score }}
+        FAIL_ABOVE: ${{ inputs.fail-above }}
+      run: |
+        case "$CODE" in
+          0) ;;
+          1) echo "::error::risk of what is new is $SCORE/100, above $FAIL_ABOVE" ;;
+          *) echo "::error::the audit could not run (exit ${CODE:-unknown})" ;;
+        esac
+        exit "${CODE:-2}"

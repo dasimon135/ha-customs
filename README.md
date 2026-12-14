@@ -12,7 +12,7 @@ risk score with the evidence behind it.
 Early (v0.1). Implemented: manifest checks, AST-based code checks with import-alias resolution,
 writes outside the integration folder, network host inventory, optional OSV dependency lookup,
 optional GitHub project-health signals, **diff between two versions**, **release zip against its tag**,
-**optional LLM review** (off by default), scoring, CLI, **versioned JSON and Markdown reports**.
+**optional LLM review** (off by default), scoring, CLI, **versioned JSON and Markdown reports**, **a GitHub Action that audits each release**.
 
 ## Usage
 
@@ -69,6 +69,47 @@ repository cannot hide a file with `export-ignore`, and no filter runs.
   a GitHub repository compares both; a diff of a local directory cannot (`DIFF033` says so).
 - JavaScript is listed, not analysed.
 - A change that only alters the data reaching an existing risky call shows up as `DIFF060` at best.
+
+## What an update brings
+
+```bash
+ha-customs update OWNER/REPO v1.3.0                   # diff from the release users come from
+ha-customs update OWNER/REPO v1.3.0 --previous v1.1.0 # or from a ref you choose
+```
+
+`update` asks GitHub for the previous release and runs the diff above. A stable release is compared
+with the previous stable one; a pre-release with whatever was published just before it, since beta
+testers come from either. Drafts never count. A first release is compared with nothing: every
+finding is new, and the rules that only describe a change (`DIFF001`-`004`, `010`, `020`, `040`,
+`060`) are left out. If the releases cannot be listed, it stops with exit code 2 instead of
+guessing.
+
+## GitHub Action
+
+Add a job to the workflow that publishes your release. If that workflow uploads the release zip,
+make the audit wait for the upload, or it will report the zip as missing:
+
+```yaml
+  audit:
+    needs: zip                # the job that attaches the release asset, if any
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: dasimon135/ha-customs@main   # pin a commit for a reproducible audit
+        with:
+          tag: ${{ github.event.release.tag_name || inputs.tag }}
+          # fail-above: "24"               # optional: fail the job above this score
+```
+
+It runs `ha-customs update` and writes the Markdown report to the job summary, uploads the JSON
+and Markdown as the `ha-customs-report` artifact, and sets the outputs `score`, `level`,
+`previous` and `report` (the JSON path). With `fail-above` the job fails when what is new scores
+above it; a run that could not audit (exit 2) also fails, and says it is not a verdict. Inputs:
+`repository`, `tag`, `previous`, `fail-above`, `online`, `python-version`, `artifact-name`, `token`.
+
+The Action only reads: it clones the public repository, reads the release through the GitHub API
+and downloads its asset. It never calls a language model. Private repositories are not supported.
 
 ## Release zip against its tag
 
@@ -237,8 +278,7 @@ Cloned sources are only parsed with `ast`, never imported or executed.
 
 ## Roadmap
 
-1. GitHub Action that audits each release.
-2. A thin Home Assistant integration: risk sensors, a Repair on a risky update, a `customs.scan` service.
+1. A thin Home Assistant integration: risk sensors, a Repair on a risky update, a `customs.scan` service.
 
 ## Principles
 

@@ -77,8 +77,8 @@
       "type": "object",
       "required": ["ref", "sha", "score"],
       "properties": {
-        "ref": {"type": "string"},
-        "sha": {"type": "string"},
+        "ref": {"type": ["string", "null"], "description": "null in from: a first release"},
+        "sha": {"type": ["string", "null"]},
         "score": {"$ref": "#/$defs/score", "description": "whole-version score"}
       }
     },
