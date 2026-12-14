@@ -18,8 +18,8 @@ jobs:
       matrix:
         python: ["3.12", "3.14"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
       # The llm extra installs the Anthropic SDK so its request shape is tested against a local
@@ -36,16 +36,17 @@ jobs:
       fail-fast: false
       matrix:
         case:
-          - {name: an update with a release zip, repository: dasimon135/daikin_madoka, tag: v3.15.1, previous: v3.15.0}
-          - {name: a first release, repository: dasimon135/ha-bluesight, tag: v0.3.0, previous: ""}
+          - {name: an update with a release zip, id: update, repository: dasimon135/daikin_madoka, tag: v3.15.1, previous: v3.15.0}
+          - {name: a first release, id: first, repository: dasimon135/ha-bluesight, tag: v0.3.0, previous: ""}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: audit
         uses: ./
         with:
           repository: ${{ matrix.case.repository }}
           tag: ${{ matrix.case.tag }}
           fail-above: "50"
+          artifact-name: ha-customs-report-${{ matrix.case.id }}
       - name: Check the outputs
         env:
           SCORE: ${{ steps.audit.outputs.score }}
