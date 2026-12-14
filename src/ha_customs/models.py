@@ -132,6 +132,11 @@ class Report:
             return "medium"
         return "low"
 
+    @property
+    def public_target(self) -> str:
+        """`target` for a report that leaves this machine: a local scan is named by its folder, not its path."""
+        return Path(self.root).resolve().name if self.root else self.target
+
     def header(self) -> dict:
         from . import __version__
 
@@ -140,7 +145,7 @@ class Report:
 
     def to_dict(self) -> dict:
         return self.header() | {
-            "target": self.target,
+            "target": self.public_target,
             "score": self.score,
             "level": self.level,
             "hosts": self.hosts,

@@ -13,7 +13,7 @@
       "required": ["name", "version"],
       "properties": {"name": {"const": "ha-customs"}, "version": {"type": "string"}}
     },
-    "target": {"type": "string", "description": "what was audited, as given on the command line"},
+    "target": {"type": "string", "description": "what was audited: OWNER/REPO (with the tag for release), a local repository path for diff, the folder name for a local scan"},
     "score": {"$ref": "#/$defs/score"},
     "level": {"enum": ["low", "medium", "high"]},
     "llm": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/llm"}]},

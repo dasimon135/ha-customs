@@ -40,7 +40,8 @@ def test_scan_paths_are_relative_to_the_scanned_folder(tmp_path):
     out = scan(root).to_dict()
     files = {f["file"] for f in out["findings"] if f["file"]}
     assert files == {"custom_components/demo/__init__.py"}
-    assert str(tmp_path) not in json.dumps(out)
+    assert out["target"] == tmp_path.name
+    assert str(tmp_path) not in json.dumps(out).replace("\\\\", "\\")  # JSON doubles Windows separators
 
 
 def test_model_review_is_valid_and_stays_apart(tmp_path):
@@ -109,6 +110,7 @@ def test_markdown_scan_report(tmp_path):
     assert out.startswith("# ha-customs scan: ")
     assert "**Risk " in out and "not a safety certificate" in out
     assert "custom_components/demo/__init__.py" in out and str(tmp_path) not in out.replace("\\", "")
+    assert str(tmp_path.parent.name) not in out.replace("\\", "")
     assert out.rstrip().endswith("report schema v1.")
 
 

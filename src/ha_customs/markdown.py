@@ -33,7 +33,7 @@ def code(value: object, limit: int = 200) -> str:
 
 
 def render(report: Report) -> str:
-    lines = [f"# ha-customs {report.kind}: {text(report.target)}", ""]
+    lines = [f"# ha-customs {report.kind}: {text(report.public_target)}", ""]
     if report.kind == "diff":
         lines += _diff_summary(report)
     else:
