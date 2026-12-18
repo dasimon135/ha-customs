@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ha-customs"
-version = "0.1.0"
+version = "0.2.0"
 description = "Customs control for Home Assistant custom integrations: security and quality risk scoring."
 readme = "README.md"
 license = "MIT"
