@@ -146,6 +146,8 @@ What to know:
   ha-customs analyses Python: auditing them would suggest a safety it does not provide.
 - An update is matched to an installed folder through the GitHub URL in its manifest
   (`issue_tracker` or `documentation`). An update that matches no folder, or several, is not audited.
+  A folder that is a link to another installed folder, like the sub integrations Spook links into
+  `custom_components/`, is not scored twice.
 - There is no LLM review. An API key must live in an environment variable, never in a file, and a
   config entry is stored in `.storage/`. The LLM review stays available from the command line and
   the Action.

@@ -4,6 +4,8 @@ import importlib.util
 import json
 from pathlib import Path
 
+import pytest
+
 # Loaded by path: importing the package would run custom_components/customs/__init__.py, which needs
 # Home Assistant. logic.py itself depends on the standard library and ha_customs only.
 _PATH = Path(__file__).resolve().parents[1] / "custom_components" / "customs" / "logic.py"
@@ -81,3 +83,36 @@ def test_scan_installed_skips_folders_without_a_readable_manifest(tmp_path):
     (tmp_path / "bare").mkdir()
     assert logic.scan_installed(tmp_path) == ({}, {})
     assert logic.scan_installed(tmp_path / "missing") == ({}, {})
+
+
+def _symlink(link, target):
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError as exc:  # Windows without the symlink privilege
+        pytest.skip(f"cannot create a symlink here: {exc}")
+
+
+def _integration(folder, repo="o/r"):
+    folder.mkdir(parents=True)
+    manifest = {"domain": folder.name, "name": folder.name, "issue_tracker": f"https://github.com/{repo}/issues"}
+    (folder / "manifest.json").write_bytes(json.dumps(manifest).encode())
+
+
+def test_scan_installed_skips_a_link_into_another_installed_folder(tmp_path):
+    # Spook links its sub integrations from spook/integrations/ into custom_components/.
+    _integration(tmp_path / "parent")
+    _integration(tmp_path / "parent" / "integrations" / "child")
+    _symlink(tmp_path / "child", tmp_path / "parent" / "integrations" / "child")
+    reports, manifests = logic.scan_installed(tmp_path)
+    assert sorted(reports) == sorted(manifests) == ["parent"]
+    assert logic.match_domain("o/r", manifests) == "parent"
+
+
+def test_scan_installed_keeps_a_link_to_code_outside(tmp_path):
+    # A developer's checkout linked into custom_components/ is the only copy: it is scored.
+    _integration(tmp_path / "elsewhere" / "dev")
+    root = tmp_path / "custom_components"
+    root.mkdir()
+    _symlink(root / "dev", tmp_path / "elsewhere" / "dev")
+    reports, _ = logic.scan_installed(root)
+    assert list(reports) == ["dev"]

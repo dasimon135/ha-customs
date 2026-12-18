@@ -1,3 +1,4 @@
+from pathlib import Path
 from unittest.mock import patch
 
 from homeassistant.helpers import entity_registry as er
@@ -180,3 +181,15 @@ async def test_release_of_an_unknown_repository_is_not_audited(hass, audit, git)
     await started(hass, url="https://github.com/someone/else/releases/tag/v2")
     audit.assert_not_called()
     assert issue(hass) is None
+
+
+async def test_update_of_an_integration_with_linked_sub_integrations_is_audited(hass, audit, git):
+    # Spook links its sub integrations, whose manifests name the same repository, into custom_components/.
+    root = Path(hass.config.path("custom_components"))
+    write_integration(hass, "thing", b"")
+    write_integration(hass, "thing/integrations/sub", b"")
+    (root / "sub").symlink_to(root / "thing" / "integrations" / "sub", target_is_directory=True)
+    entry = await started(hass)
+    audit.assert_called_once_with("owner/repo", "v1", "v2", None)
+    assert issue(hass) is not None
+    assert sorted(entry.runtime_data.installed.data.reports) == ["thing"]

@@ -58,13 +58,26 @@ def repair_placeholders(report: dict, name: str, from_version: str, to_version: 
     }
 
 
+def is_linked_copy(folder: Path, real_root: Path) -> bool:
+    """A link to a folder inside custom_components/: its code is already scored where it lives.
+
+    Spook links its sub integrations from spook/integrations/ into custom_components/. Scoring them
+    again would add devices, and their manifests, which name the same repository, would make the
+    update of Spook ambiguous. A link to code outside custom_components/ is the only copy: kept.
+    """
+    return folder.is_symlink() and folder.resolve().is_relative_to(real_root)
+
+
 def scan_installed(root: Path) -> tuple[dict[str, dict], dict[str, dict]]:
     """(reports, manifests) by domain for every integration folder under custom_components/."""
     reports: dict[str, dict] = {}
     manifests: dict[str, dict] = {}
     if not root.is_dir():
         return reports, manifests
+    real_root = root.resolve()
     for folder in find_integrations(root):
+        if is_linked_copy(folder, real_root):
+            continue
         try:
             manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):

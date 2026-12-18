@@ -178,3 +178,9 @@ test.
   disappears between two scans.
 - **Ambiguous match.** An update whose repository matches several installed
   folders is not audited, rather than audited against the wrong one.
+- **Linked folders.** Found on a real Home Assistant: Spook links its sub
+  integrations from `spook/integrations/` into `custom_components/`. Scored
+  as installed integrations, they added seven devices, and their manifests,
+  which all name `frenck/spook`, made the update of Spook ambiguous, so it
+  was not audited. A folder that links inside `custom_components/` is now
+  skipped; a link to code outside it is the only copy and is still scored.
