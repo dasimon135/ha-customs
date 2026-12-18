@@ -26,8 +26,36 @@ jobs:
       # transport. No test calls an API: test_llm_live.py only runs with HA_CUSTOMS_LIVE_LLM=1.
       # ruff is pinned: its default rule set grows between releases.
       - run: python -m pip install --disable-pip-version-check -e ".[dev,llm]" ruff==0.17.6
-      - run: ruff check src tests
+      - run: ruff check src tests custom_components tests_ha
       - run: python -m pytest -q
+
+  integration-tests:
+    name: Integration tests (Home Assistant)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      # requirements_test.txt pins pytest-homeassistant-custom-component, which pins Home Assistant.
+      - run: python -m pip install --disable-pip-version-check -r requirements_test.txt -e .
+      - run: python -m pytest tests_ha -q
+
+  hassfest:
+    name: hassfest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: home-assistant/actions/hassfest@master
+
+  hacs:
+    name: HACS
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hacs/action@main
+        with:
+          category: integration
 
   action:
     name: Action on ${{ matrix.case.name }}
