@@ -9,7 +9,7 @@ from urllib.parse import unquote
 
 from ha_customs.diff import diff
 from ha_customs.health import github_fetcher
-from ha_customs.markdown import text
+from ha_customs.markdown import code, text
 from ha_customs.scanner import find_integrations, scan
 
 _NAME = r"[A-Za-z0-9_.-]+"
@@ -51,9 +51,19 @@ def issue_severity(level: str) -> str:
     return "error" if level == "high" else "warning"
 
 
+def _where(finding: dict) -> str:
+    """Several findings of one rule read the same: the place is what tells them apart."""
+    if not finding.get("file"):
+        return ""
+    line = finding.get("line")
+    return ", " + code(f"{finding['file']}:{line}" if line else finding["file"])
+
+
 def repair_placeholders(report: dict, name: str, from_version: str, to_version: str) -> dict[str, str]:
     """Repairs render Markdown and every finding comes from the audited code: all of it goes through text()."""
-    lines = [f"- {text(f['severity'])} {text(f['rule_id'])}: {text(f['message'])}" for f in report["findings"][:3]]
+    lines = [
+        f"- {text(f['severity'])} {text(f['rule_id'])}: {text(f['message'])}{_where(f)}" for f in report["findings"][:3]
+    ]
     return {
         "name": text(name, 80),
         "from_version": text(from_version, 80),

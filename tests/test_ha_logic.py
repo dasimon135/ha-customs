@@ -63,6 +63,28 @@ def test_placeholders_neutralise_hostile_text():
     assert ph["score"] == "20"
 
 
+def test_placeholders_say_where_each_finding_is():
+    # Watchman 0.8.4 on the real HA: three CODE030 findings read as the same line three times.
+    found = {"severity": "HIGH", "rule_id": "CODE030", "message": "references core.config_entries"}
+    report = {
+        "score": 45,
+        "findings": [
+            {**found, "file": "custom_components/watchman/utils/parser_core.py", "line": 554},
+            {**found, "file": "custom_components/watchman/utils/parser_core.py", "line": 612},
+            {**found, "file": ".github/workflows/tests.yml", "line": None},
+        ],
+    }
+    lines = logic.repair_placeholders(report, "Watchman", "v0.6.5", "v0.8.4")["findings"].split("\n")
+    assert len(set(lines)) == 3
+    assert lines[0].endswith("`custom_components/watchman/utils/parser_core.py:554`")
+    assert lines[2].endswith("`.github/workflows/tests.yml`")
+
+
+def test_placeholders_keep_a_hostile_file_name_inert():
+    report = {"score": 20, "findings": [{"severity": "HIGH", "rule_id": "X", "message": "m", "file": HOSTILE}]}
+    assert logic.repair_placeholders(report, "n", "v1", "v2")["findings"].endswith(f"`{HOSTILE}`")
+
+
 def test_placeholders_without_findings():
     ph = logic.repair_placeholders({"score": 0, "findings": []}, "n", "v1", "v2")
     assert ph["findings"] == ""
