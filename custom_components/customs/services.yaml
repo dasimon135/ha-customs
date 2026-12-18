@@ -1,0 +1,6 @@
+scan:
+  fields:
+    domain:
+      required: false
+      selector:
+        text:
