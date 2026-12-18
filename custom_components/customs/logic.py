@@ -1,0 +1,81 @@
+"""Everything the integration decides, without Home Assistant: tested on any platform."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from urllib.parse import unquote
+
+from ha_customs.diff import diff
+from ha_customs.health import github_fetcher
+from ha_customs.markdown import text
+from ha_customs.scanner import find_integrations, scan
+
+_NAME = r"[A-Za-z0-9_.-]+"
+RELEASE_URL = re.compile(rf"^https://github\.com/({_NAME}/{_NAME})/releases/tag/([^/?#]+)$")
+REPO_URL = re.compile(rf"^https://github\.com/({_NAME}/{_NAME}?)(?:\.git)?(?:[/?#].*)?$")
+
+
+def release_target(url: object) -> tuple[str, str] | None:
+    """(OWNER/REPO, tag) from the release_url of an update entity."""
+    m = RELEASE_URL.match(url) if isinstance(url, str) else None
+    return (m[1], unquote(m[2])) if m else None
+
+
+def manifest_repo(manifest: dict) -> str | None:
+    """OWNER/REPO, lower case, from the GitHub URL of a manifest's issue tracker or documentation."""
+    for key in ("issue_tracker", "documentation"):
+        url = manifest.get(key)
+        if isinstance(url, str) and (m := REPO_URL.match(url.strip())):
+            return m[1].removesuffix(".git").lower()
+    return None
+
+
+def match_domain(repo: str, manifests: dict[str, dict]) -> str | None:
+    """The one installed folder whose manifest points to `repo`; None when there are none or several."""
+    hits = [d for d, m in manifests.items() if manifest_repo(m) == repo.lower()]
+    return hits[0] if len(hits) == 1 else None
+
+
+def raises_repair(score: int, threshold: int) -> bool:
+    return score >= threshold
+
+
+def issue_severity(level: str) -> str:
+    return "error" if level == "high" else "warning"
+
+
+def repair_placeholders(report: dict, name: str, from_version: str, to_version: str) -> dict[str, str]:
+    """Repairs render Markdown and every finding comes from the audited code: all of it goes through text()."""
+    lines = [f"- {text(f['severity'])} {text(f['rule_id'])}: {text(f['message'])}" for f in report["findings"][:3]]
+    return {
+        "name": text(name, 80),
+        "from_version": text(from_version, 80),
+        "to_version": text(to_version, 80),
+        "score": str(report["score"]),
+        "findings": "\n".join(lines),
+    }
+
+
+def scan_installed(root: Path) -> tuple[dict[str, dict], dict[str, dict]]:
+    """(reports, manifests) by domain for every integration folder under custom_components/."""
+    reports: dict[str, dict] = {}
+    manifests: dict[str, dict] = {}
+    if not root.is_dir():
+        return reports, manifests
+    for folder in find_integrations(root):
+        try:
+            manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(manifest, dict):
+            continue
+        manifests[folder.name] = manifest
+        reports[folder.name] = scan(folder).to_dict()
+    return reports, manifests
+
+
+def audit_update(repo: str, installed: str, latest: str, token: str | None) -> dict:
+    """What updating from `installed` to `latest` brings. Blocking: run it in the executor."""
+    return diff(repo, installed, latest, github_fetch=github_fetcher(token)).to_dict()
