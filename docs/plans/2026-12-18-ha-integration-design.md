@@ -1,6 +1,7 @@
 # Home Assistant integration: design
 
-Date: 2026-12-18. Status: validated, not implemented.
+Date: 2026-12-18. Status: validated, implemented on `feat/ha-integration`. The implementation
+changed a few points: see "Amendments" at the end.
 
 Step 7b of the roadmap: risk sensors, a Repair when a HACS update is risky,
 and a `customs.scan` service.
@@ -110,15 +111,15 @@ Below the threshold there is no Repair. The details stay on the sensor.
 
 - A failed audit (network, GitHub rate limit, clone) raises no Repair: the
   risk is unknown, and false alarms teach people to ignore the real ones.
-  The Update risk sensor becomes `unavailable`, with the cause as an
-  attribute.
+  The Update risk sensor reads `unknown`, with `status: failed` and the cause
+  in `error` (see Amendments: an unavailable entity loses its attributes).
 - The log warns once per cause.
 - Retry on the next change of the HACS entity, or after 6 hours at most.
   After a rate limit, wait for the reset time GitHub announces.
 - All blocking work (git, file reads) runs in the executor.
 
-Open point: check how long a clone may take in the library before relying on
-it inside Home Assistant.
+The open point on clone duration is settled: every git call of the library now
+stops after 300 s and becomes a `GitError` (see Amendments).
 
 ## Tests
 
@@ -148,3 +149,32 @@ real pending update.
 4. PyPI release through trusted publishing. The first time, the maintainer
    declares the pending publisher on pypi.org.
 5. Real Home Assistant test, then a GitHub release.
+
+## Amendments
+
+Made while planning and implementing, on 2026-12-18. Each one is covered by a
+test.
+
+- **Update entities.** HACS update entities have the platform `marketplace`
+  since HACS moved into Core in 2026.11, and `hacs` before. Both are audited;
+  any other platform is ignored.
+- **Failed audit.** The Update risk sensor stays available and reads
+  `unknown`, with `status: failed` and the cause in `error`. Home Assistant
+  drops the attributes of an unavailable entity, and the cause must stay
+  visible. `status` reads `none`, `pending`, `audited` or `failed`.
+- **git time limit.** `gittree.git()` had no timeout, so a stuck clone would
+  hold an executor thread forever. Every git call now stops after 300 s.
+- **GitHub token.** The library gained `health.github_fetcher(token)`, so the
+  token from the options reaches the GitHub API without being set in the Home
+  Assistant process environment.
+- **Audit cache.** It is saved as soon as an audit ends, not after a delay.
+  Changing an option reloads the entry, and a delayed save lost the cache, so
+  the update was cloned and audited again.
+- **Threshold change.** It takes effect after the startup delay (60 s), since
+  the options reload the entry. No new audit runs: the Repairs are
+  re-evaluated from the cache.
+- **Devices.** A device whose integration was removed while Home Assistant was
+  stopped is removed at the first scan after startup, not only when a folder
+  disappears between two scans.
+- **Ambiguous match.** An update whose repository matches several installed
+  folders is not audited, rather than audited against the wrong one.

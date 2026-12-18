@@ -9,10 +9,11 @@ risk score with the evidence behind it.
 
 ## Status
 
-Early (v0.1). Implemented: manifest checks, AST-based code checks with import-alias resolution,
+Early (v0.2). Implemented: manifest checks, AST-based code checks with import-alias resolution,
 writes outside the integration folder, network host inventory, optional OSV dependency lookup,
 optional GitHub project-health signals, **diff between two versions**, **release zip against its tag**,
-**optional LLM review** (off by default), scoring, CLI, **versioned JSON and Markdown reports**, **a GitHub Action that audits each release**.
+**optional LLM review** (off by default), scoring, CLI, **versioned JSON and Markdown reports**, **a GitHub Action that audits each release**,
+**a Home Assistant integration**.
 
 ## Usage
 
@@ -110,6 +111,47 @@ above it; a run that could not audit (exit 2) also fails, and says it is not a v
 
 The Action only reads: it clones the public repository, reads the release through the GitHub API
 and downloads its asset. It never calls a language model. Private repositories are not supported.
+
+## Home Assistant integration
+
+`custom_components/customs/` brings the same analysis into Home Assistant. It only reads: it never
+writes under `custom_components/`, never blocks an update and never installs anything. Add this
+repository as a custom repository (category Integration) in the Marketplace (Settings >
+Marketplace; HACS before Home Assistant 2026.11), install it, then add **Customs** from
+Settings > Devices & services.
+
+- **Risk score**: one device per installed custom integration, with a sensor scoring its installed
+  code (0 to 100, kept in the history). Rescanned at startup and once a day, without any network.
+- **Update risk**: when HACS proposes an update of an installed custom integration, the integration
+  runs the equivalent of `ha-customs update` from the installed version to the proposed one. The
+  sensor shows the score of what changes. Its `status` attribute reads `none`, `pending`, `audited`
+  or `failed`, and `error` gives the cause of a failure.
+- **Repair**: an update whose score reaches the threshold raises a Repair with the three most severe
+  findings and a link to the release notes. The threshold is an option, 15 by default (one HIGH
+  finding, or three MEDIUM ones). The Repair goes away when the update is installed, skipped, or
+  replaced by a newer release, which is then audited.
+- **`customs.scan`**: rescans and returns the reports in report schema v1, the same contract as the
+  command line, for every installed custom integration or for one `domain`.
+
+What to know:
+
+- A failed audit (network, GitHub rate limit, clone) raises no Repair: the risk is unknown, and
+  false alarms teach people to ignore the real ones. The sensor says why, and the audit is retried
+  at the next change of the update, or after 6 hours.
+- Update audits clone from GitHub with `git`. Home Assistant OS and the container image ship it. On
+  an install without git, a Repair says so and only the installed code is scored.
+- GitHub is called without a token (60 requests an hour). The options accept a read-only token,
+  which is only sent to api.github.com. The integration never reads the token HACS holds.
+- Only integrations are audited. HACS also updates cards and themes, which are JavaScript, and
+  ha-customs analyses Python: auditing them would suggest a safety it does not provide.
+- An update is matched to an installed folder through the GitHub URL in its manifest
+  (`issue_tracker` or `documentation`). An update that matches no folder, or several, is not audited.
+- There is no LLM review. An API key must live in an environment variable, never in a file, and a
+  config entry is stored in `.storage/`. The LLM review stays available from the command line and
+  the Action.
+- Audits start one minute after Home Assistant has started, run one at a time, and are cached, so a
+  restart clones nothing again. Changing an option reloads the integration: the Repairs follow the
+  new threshold about a minute later.
 
 ## Release zip against its tag
 
@@ -275,10 +317,6 @@ python calibration/release_run.py    # compare each latest release zip with its 
 ```
 
 Cloned sources are only parsed with `ast`, never imported or executed.
-
-## Roadmap
-
-1. A thin Home Assistant integration: risk sensors, a Repair on a risky update, a `customs.scan` service.
 
 ## Principles
 
