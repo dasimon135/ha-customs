@@ -32,9 +32,14 @@ def manifest_repo(manifest: dict) -> str | None:
     return None
 
 
+def matching_domains(repo: str, manifests: dict[str, dict]) -> list[str]:
+    """Every installed folder whose manifest points to `repo`, sorted."""
+    return sorted(d for d, m in manifests.items() if manifest_repo(m) == repo.lower())
+
+
 def match_domain(repo: str, manifests: dict[str, dict]) -> str | None:
     """The one installed folder whose manifest points to `repo`; None when there are none or several."""
-    hits = [d for d, m in manifests.items() if manifest_repo(m) == repo.lower()]
+    hits = matching_domains(repo, manifests)
     return hits[0] if len(hits) == 1 else None
 
 

@@ -116,3 +116,9 @@ def test_scan_installed_keeps_a_link_to_code_outside(tmp_path):
     _symlink(root / "dev", tmp_path / "elsewhere" / "dev")
     reports, _ = logic.scan_installed(root)
     assert list(reports) == ["dev"]
+
+
+def test_matching_domains_lists_every_folder_of_a_repository():
+    manifests = {"a": {"documentation": "https://github.com/o/r"}, "b": {"issue_tracker": "https://github.com/o/r/issues"}}
+    assert logic.matching_domains("o/r", manifests) == ["a", "b"]
+    assert logic.matching_domains("o/x", manifests) == []

@@ -193,3 +193,17 @@ async def test_update_of_an_integration_with_linked_sub_integrations_is_audited(
     audit.assert_called_once_with("owner/repo", "v1", "v2", None)
     assert issue(hass) is not None
     assert sorted(entry.runtime_data.installed.data.reports) == ["thing"]
+
+
+async def test_update_of_a_repository_installed_twice_says_so(hass, audit, git, caplog):
+    caplog.set_level("DEBUG", logger="custom_components.customs")
+    write_integration(hass, "other", b"")  # same repository as "thing"
+    await started(hass)
+    audit.assert_not_called()
+    assert "matches several installed integrations (other, thing)" in caplog.text
+
+
+async def test_update_of_an_unknown_repository_says_so(hass, audit, git, caplog):
+    caplog.set_level("DEBUG", logger="custom_components.customs")
+    await started(hass, url="https://github.com/someone/else/releases/tag/v2")
+    assert "someone/else matches no installed integration" in caplog.text

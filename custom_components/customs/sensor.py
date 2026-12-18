@@ -52,7 +52,7 @@ async def async_setup_entry(
         for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
             if not any(i[0] == DOMAIN and i[1] in domains for i in device.identifiers):
                 known.difference_update(i[1] for i in device.identifiers if i[0] == DOMAIN)
-                registry.async_update_device(device.id, remove_config_entry_id=entry.entry_id)
+                registry.async_remove_device(device.id)
 
     follow_installed()
     entry.async_on_unload(installed.async_add_listener(follow_installed))

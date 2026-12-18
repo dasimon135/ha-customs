@@ -184,3 +184,11 @@ test.
   which all name `frenck/spook`, made the update of Spook ambiguous, so it
   was not audited. A folder that links inside `custom_components/` is now
   skipped; a link to code outside it is the only copy and is still scored.
+- **Seen on a real Home Assistant, kept as limits.** Magic Areas is not
+  audited: HACS names `jseidl/magic-areas`, its manifest the old name
+  `jseidl/hass-magic_areas`. HA-MCP is not audited: `ha_mcp_tools` and
+  `mcp_proxy` both name `homeassistant-ai/ha-mcp`. The debug log now tells
+  "no match" from "several matches".
+- **Device removal.** Home Assistant 2026.12 deprecates
+  `async_update_device(remove_config_entry_id=...)` (it stops working in
+  2027.8). Devices are removed with `async_remove_device`.

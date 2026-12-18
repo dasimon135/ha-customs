@@ -127,9 +127,14 @@ class UpdateAuditor:
         state = self.hass.states.get(entity_id)
         attrs = state.attributes if state else {}
         target = logic.release_target(attrs.get("release_url"))
-        domain = logic.match_domain(target[0], self.installed.data.manifests) if target else None
-        if target and domain is None:
+        hits = logic.matching_domains(target[0], self.installed.data.manifests) if target else []
+        domain = hits[0] if len(hits) == 1 else None
+        if target and not hits:
             _LOGGER.debug("%s: %s matches no installed integration, not audited", entity_id, target[0])
+        elif len(hits) > 1:
+            # Auditing one of them would be a guess: the report would be shown for the wrong folder.
+            _LOGGER.debug("%s: %s matches several installed integrations (%s), not audited",
+                          entity_id, target[0], ", ".join(hits))
         installed, latest = attrs.get("installed_version"), attrs.get("latest_version")
         previous = self._domains.get(entity_id)
         if state is None or state.state != STATE_ON or domain is None or not installed or not latest:
