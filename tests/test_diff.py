@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from ha_customs import Severity
+from ha_customs import Severity, gittree
 from ha_customs.cli import main
 from ha_customs.diff import diff
 from ha_customs.gittree import GitError
@@ -198,3 +198,17 @@ def test_cli_exit_code_and_json(repo, capsys):
     assert main(["diff", str(repo.path), "v1", "v2", "--json", "--fail-above", "10"]) == 1
     out = json.loads(capsys.readouterr().out)
     assert out["to"]["ref"] == "v2" and out["score"] == 15 and out["findings"][0]["snippet"] == "eval('1')"
+
+
+def test_git_call_that_hangs_becomes_a_git_error(monkeypatch):
+    def hang(cmd, **kwargs):
+        assert kwargs["timeout"] == gittree.GIT_TIMEOUT
+        raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+
+    monkeypatch.setattr(gittree.subprocess, "run", hang)
+    with pytest.raises(gittree.GitError, match="timed out"):
+        gittree.git(None, "clone", "x")
+
+
+def test_git_call_that_finishes_returns_its_output():
+    assert gittree.git(None, "--version").startswith(b"git version")

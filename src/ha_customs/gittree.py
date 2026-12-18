@@ -14,6 +14,7 @@ from pathlib import Path, PurePosixPath
 
 SYMLINK = "120000"
 SUBMODULE = "160000"
+GIT_TIMEOUT = 300  # seconds; a clone of a large repository on a slow link stays well under this
 
 
 class GitError(Exception):
@@ -30,8 +31,11 @@ class Tree:
 
 def git(repo: Path | None, *args: str, data: bytes | None = None) -> bytes:
     cmd = ["git", *(["-C", str(repo)] if repo else []), *args]
-    proc = subprocess.run(cmd, input=data, capture_output=True, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
-                          check=False)
+    try:
+        proc = subprocess.run(cmd, input=data, capture_output=True, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+                              check=False, timeout=GIT_TIMEOUT)
+    except subprocess.TimeoutExpired as exc:
+        raise GitError(f"git {args[0]} timed out after {GIT_TIMEOUT} s") from exc
     if proc.returncode:
         raise GitError(proc.stderr.decode(errors="replace").strip() or f"git {args[0]} failed")
     return proc.stdout
