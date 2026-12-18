@@ -1,18 +1,9 @@
-import json
-from pathlib import Path
-
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.customs.const import CONF_THRESHOLD, DOMAIN
 
-
-def write_integration(hass, domain: str, code: bytes, repo: str = "owner/repo") -> None:
-    folder = Path(hass.config.path("custom_components")) / domain
-    folder.mkdir(parents=True, exist_ok=True)
-    manifest = {"domain": domain, "name": domain.title(), "documentation": f"https://github.com/{repo}"}
-    (folder / "manifest.json").write_bytes(json.dumps(manifest).encode())
-    (folder / "__init__.py").write_bytes(code)
+from .common import write_integration
 
 
 @pytest.fixture

@@ -1,67 +1,13 @@
-from datetime import timedelta
 from unittest.mock import patch
 
-import pytest
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
-from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import (
-    MockConfigEntry,
-    async_fire_time_changed,
-)
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.customs.const import CONF_THRESHOLD, DOMAIN, RETRY_AFTER
 from custom_components.customs.updates import STARTUP_DELAY
 
-from .test_init import write_integration
-
-URL = "https://github.com/owner/repo/releases/tag/v2"
-ENTITY = "update.thing_update"
-ISSUE = "risky_update_thing"
-
-
-def report(score: int, level: str = "medium") -> dict:
-    findings = [{"severity": "HIGH", "rule_id": "EXEC001", "message": "runs a shell"}] if score else []
-    return {"schema_version": 1, "kind": "diff", "score": score, "level": level, "findings": findings}
-
-
-def set_update(hass, state="on", installed="v1", latest="v2", url=URL, **extra):
-    hass.states.async_set(ENTITY, state, {
-        "installed_version": installed, "latest_version": latest, "release_url": url, **extra})
-
-
-async def settle(hass, seconds: float = 0) -> None:
-    if seconds:
-        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=seconds))
-    await hass.async_block_till_done(wait_background_tasks=True)
-
-
-@pytest.fixture
-def audit():
-    with patch("custom_components.customs.logic.audit_update", return_value=report(15)) as audit:
-        yield audit
-
-
-@pytest.fixture
-def git():
-    with patch("custom_components.customs.updates.shutil.which", return_value="/usr/bin/git") as which:
-        yield which
-
-
-async def started(hass, platform: str = "marketplace", threshold: int = 15, **state) -> MockConfigEntry:
-    write_integration(hass, "thing", b"")
-    er.async_get(hass).async_get_or_create("update", platform, "123", suggested_object_id="thing_update")
-    set_update(hass, **state)
-    entry = MockConfigEntry(domain=DOMAIN, options={CONF_THRESHOLD: threshold})
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await settle(hass, STARTUP_DELAY + 1)
-    return entry
-
-
-def issue(hass):
-    return ir.async_get(hass).async_get_issue(DOMAIN, ISSUE)
-
+from .common import URL, issue, report, set_update, settle, started, write_integration
 
 # Repair raised at the threshold, not below it
 
