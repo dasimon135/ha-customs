@@ -35,18 +35,27 @@ YOUNG_LOW = 180
 Fetcher = Callable[[str], Any]
 
 
+def github_fetcher(token: str | None) -> Fetcher:
+    """A fetcher that sends `token` to the GitHub API, and only to it."""
+
+    def fetch(url: str) -> Any:
+        headers = {"Accept": "application/vnd.github+json", "User-Agent": "ha-customs"}
+        if token and url.startswith(API + "/"):
+            headers["Authorization"] = f"Bearer {token}"
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=20) as resp:
+                return None if resp.status == 204 else json.load(resp)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return None
+            raise OSError(f"HTTP {exc.code} for {url}") from exc
+
+    return fetch
+
+
 def github_fetch(url: str) -> Any:
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "ha-customs"}
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    if token and url.startswith(API + "/"):
-        headers["Authorization"] = f"Bearer {token}"
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=20) as resp:
-            return None if resp.status == 204 else json.load(resp)
-    except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            return None
-        raise OSError(f"HTTP {exc.code} for {url}") from exc
+    """The command line's fetcher: the token, if any, comes from GITHUB_TOKEN or GH_TOKEN."""
+    return github_fetcher(os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"))(url)
 
 
 def _parse(ts: str) -> datetime:
