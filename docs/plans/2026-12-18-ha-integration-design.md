@@ -1,0 +1,150 @@
+# Home Assistant integration: design
+
+Date: 2026-12-18. Status: validated, not implemented.
+
+Step 7b of the roadmap: risk sensors, a Repair when a HACS update is risky,
+and a `customs.scan` service.
+
+## Shape
+
+- `custom_components/customs/` lives in this repository.
+- The library is published on PyPI and pinned in the manifest
+  (`"requirements": ["ha-customs==X.Y.Z"]`).
+- The integration holds no analysis logic. It calls the library, which stays
+  the single source of truth.
+- One config entry (`single_config_entry`), set up from the UI. No YAML.
+- Read-only, like the library. The integration never writes under
+  `custom_components/`, never blocks an update and never installs anything.
+
+## Two analyses
+
+| Analysis | Input | Network | When |
+| --- | --- | --- | --- |
+| Installed code | each folder of `custom_components/` | none | at startup, then daily |
+| Pending update | HACS `update.*` entity whose `latest_version` differs from `installed_version` | GitHub API + git | when that entity changes |
+
+For a pending update, the owner, repository and tag are read from the
+entity's `release_url`. The integration then runs the equivalent of
+`ha-customs update OWNER/REPO <latest> --previous <installed>`.
+
+- Audits run in the executor, one at a time. A debounce absorbs the burst of
+  HACS states at startup.
+- Results are cached by (repository, from, to) in a `Store`, so a restart
+  clones nothing again.
+- GitHub is used without authentication (60 requests per hour). The options
+  accept a GitHub token. The integration never reads the token HACS holds.
+
+### Scope
+
+Only custom integrations are audited. HACS also proposes updates for cards and
+themes, but ha-customs analyses Python. Auditing JavaScript with it would
+suggest a safety it does not provide.
+
+An update is matched to an installed folder by comparing the repository of
+`release_url` with the `documentation` and `issue_tracker` URLs of the
+installed manifest. An update that matches no folder is not audited, and a
+debug log says so.
+
+### No language model
+
+The integration offers no LLM review. The rule is that an API key lives in an
+environment variable only, never in a file. A config entry is stored in
+`.storage/`, which is a file. The LLM review stays available from the command
+line and the GitHub Action.
+
+### git missing
+
+HA OS and the container image ship git. A Core install in a bare virtualenv
+may not. When git is missing, one explicit Repair says so and update audits
+are suspended. The installed-code scan keeps running.
+
+## Entities
+
+Each installed custom integration gets a device (`entry_type=SERVICE`) with
+two sensors:
+
+- **Risk score**: score of the installed code, 0 to 100,
+  `state_class: measurement` so the recorder keeps a history. Attributes: the
+  level (low, medium or high) and the number of findings.
+- **Update risk**: score of what the pending update changes. `unknown` when no
+  update is pending. Attributes: the from and to versions.
+
+Devices follow what is installed. A device disappears at the next scan after
+its integration is removed, and manual removal is allowed
+(`async_remove_config_entry_device`).
+
+Full reports are not stored in attributes, which would weigh on the database.
+They come from the service.
+
+## Service `customs.scan`
+
+- Rescans and refreshes the sensors.
+- Optional field `domain`. Without it, every installed custom integration is
+  scanned.
+- Returns a response (`SupportsResponse.OPTIONAL`) built on report schema v1,
+  the same contract as the command line:
+  `{"integrations": {domain: report}, "updates": {domain: diff report}}`.
+- An unknown domain raises `ServiceValidationError`. A failed scan raises
+  `HomeAssistantError`.
+
+## Repair
+
+- Raised when the score of a pending update reaches the threshold.
+- Threshold: an option, integer from 1 to 100, default 15 (one HIGH finding, or
+  three MEDIUM ones). Changing it re-evaluates the Repairs from the cache,
+  without a new audit.
+- Issue id `risky_update_<domain>`. Severity `warning`, or `error` when the
+  level is high.
+- Not fixable through a flow. The native Ignore button is enough.
+- Content: integration name, from and to versions, score, the three most
+  severe findings, and a "Learn more" link to the release notes.
+- Finding text comes from the audited code, so from a hostile author, and
+  Repairs render Markdown. It goes through `markdown.text()`, which already
+  neutralises links, images, mentions and references.
+- Cleared when the update is installed, skipped in HACS, or replaced by a
+  newer release, which is then audited.
+
+Below the threshold there is no Repair. The details stay on the sensor.
+
+## Errors
+
+- A failed audit (network, GitHub rate limit, clone) raises no Repair: the
+  risk is unknown, and false alarms teach people to ignore the real ones.
+  The Update risk sensor becomes `unavailable`, with the cause as an
+  attribute.
+- The log warns once per cause.
+- Retry on the next change of the HACS entity, or after 6 hours at most.
+  After a rate limit, wait for the reset time GitHub announces.
+- All blocking work (git, file reads) runs in the executor.
+
+Open point: check how long a clone may take in the library before relying on
+it inside Home Assistant.
+
+## Tests
+
+Every behaviour gets a positive and a negative test, with
+pytest-homeassistant-custom-component:
+
+- config flow and options (threshold);
+- devices created and removed;
+- Repair raised above the threshold, absent below it;
+- Repair cleared when the update is installed, skipped or superseded;
+- a hostile finding neutralised in the Repair text;
+- service response valid against the schema;
+- the git-missing Repair.
+
+CI adds hassfest and HACS validation. No test touches the network.
+
+Before any publication, the integration runs on a real Home Assistant:
+sensors for the installed custom integrations first, then a real Repair from a
+real pending update.
+
+## Delivery order
+
+1. This document, a worktree, a detailed plan.
+2. Library: a Python entry point for the update audit, so the integration does
+   not go through the command line. Version bump.
+3. Integration, tests, CI.
+4. PyPI release through trusted publishing. The first time, the maintainer
+   declares the pending publisher on pypi.org.
+5. Real Home Assistant test, then a GitHub release.
