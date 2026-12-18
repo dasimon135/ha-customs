@@ -17,7 +17,7 @@ from .coordinator import InstalledCoordinator
 from .services import async_setup_services
 from .updates import UpdateAuditor
 
-PLATFORMS: list[Platform] = []  # the sensor platform comes with the sensors
+PLATFORMS = [Platform.SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
