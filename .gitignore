@@ -8,3 +8,4 @@ dist/
 # Calibration corpus clones (re-created by `ha-customs-calibrate`)
 .cache/
 calibration/.default_integration.json
+.worktrees/
