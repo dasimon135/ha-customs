@@ -33,7 +33,17 @@ async def change_threshold(hass, entry, threshold: int) -> None:
     assert result["type"] is FlowResultType.FORM
     result = await hass.config_entries.options.async_configure(result["flow_id"], {CONF_THRESHOLD: threshold})
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    await settle(hass, STARTUP_DELAY + 1)  # the entry reloads
+    await reloaded(hass)
+
+
+async def reloaded(hass) -> None:
+    """Let the reload set up its startup timer before the clock jumps past it.
+
+    Firing the time first passes on a slow disk and fails on a fast one (CI): the timer
+    is scheduled after the jump and never fires.
+    """
+    await hass.async_block_till_done()
+    await settle(hass, STARTUP_DELAY + 1)
 
 
 async def test_lower_threshold_raises_the_repair_from_the_cache(hass, audit, git):
@@ -59,7 +69,7 @@ async def test_github_token_option_reaches_the_audit(hass, audit, git):
     result = await hass.config_entries.options.async_init(entry.entry_id)
     await hass.config_entries.options.async_configure(
         result["flow_id"], {CONF_THRESHOLD: 15, CONF_GITHUB_TOKEN: "tok"})
-    await settle(hass, STARTUP_DELAY + 1)
+    await reloaded(hass)
     assert entry.options[CONF_GITHUB_TOKEN] == "tok"
     set_update(hass, latest="v3", url="https://github.com/owner/repo/releases/tag/v3")
     await settle(hass)
