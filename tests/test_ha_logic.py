@@ -1,0 +1,146 @@
+"""The integration's HA-free decisions, on any platform and without Home Assistant installed."""
+
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+# Loaded by path: importing the package would run custom_components/customs/__init__.py, which needs
+# Home Assistant. logic.py itself depends on the standard library and ha_customs only.
+_PATH = Path(__file__).resolve().parents[1] / "custom_components" / "customs" / "logic.py"
+_SPEC = importlib.util.spec_from_file_location("customs_logic", _PATH)
+logic = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(logic)
+
+
+def test_release_url_gives_repo_and_tag():
+    url = "https://github.com/dasimon135/daikin_madoka/releases/tag/v3.16.0-beta.3"
+    assert logic.release_target(url) == ("dasimon135/daikin_madoka", "v3.16.0-beta.3")
+
+
+def test_release_url_elsewhere_gives_nothing():
+    assert logic.release_target("https://gitlab.com/a/b/releases/tag/v1") is None
+    assert logic.release_target(None) is None
+
+
+def test_manifest_repo_from_issue_tracker_or_documentation():
+    assert logic.manifest_repo({"issue_tracker": "https://github.com/Owner/Repo/issues"}) == "owner/repo"
+    assert logic.manifest_repo({"documentation": "https://github.com/owner/repo.git"}) == "owner/repo"
+
+
+def test_manifest_repo_absent_or_foreign():
+    assert logic.manifest_repo({"documentation": "https://www.home-assistant.io/x"}) is None
+    assert logic.manifest_repo({"documentation": 42}) is None
+
+
+def test_match_domain_needs_exactly_one_folder():
+    manifests = {"a": {"documentation": "https://github.com/o/r"}, "b": {"documentation": "https://github.com/o/s"}}
+    assert logic.match_domain("O/R", manifests) == "a"
+    assert logic.match_domain("o/x", manifests) is None
+    manifests["c"] = {"issue_tracker": "https://github.com/o/r/issues"}
+    assert logic.match_domain("o/r", manifests) is None  # ambiguous: audit nothing rather than the wrong folder
+
+
+def test_repair_threshold_is_inclusive():
+    assert logic.raises_repair(15, 15)
+    assert not logic.raises_repair(14, 15)
+
+
+def test_severity_follows_level():
+    assert logic.issue_severity("high") == "error"
+    assert logic.issue_severity("medium") == "warning"
+
+
+HOSTILE = "[click](https://evil.example) ![x](https://evil.example/a.png) @someone #12"
+
+
+def test_placeholders_neutralise_hostile_text():
+    report = {"score": 20, "findings": [{"severity": "HIGH", "rule_id": "EXEC001", "message": HOSTILE}] * 4}
+    ph = logic.repair_placeholders(report, "Evil [x](y)", "v1", "v2")
+    assert "](" not in ph["findings"].replace("\\](", "") and "](" not in ph["name"].replace("\\](", "")
+    assert ph["findings"].count("\n") == 2  # three findings at most
+    assert ph["score"] == "20"
+
+
+def test_placeholders_say_where_each_finding_is():
+    # Watchman 0.8.4 on the real HA: three CODE030 findings read as the same line three times.
+    found = {"severity": "HIGH", "rule_id": "CODE030", "message": "references core.config_entries"}
+    report = {
+        "score": 45,
+        "findings": [
+            {**found, "file": "custom_components/watchman/utils/parser_core.py", "line": 554},
+            {**found, "file": "custom_components/watchman/utils/parser_core.py", "line": 612},
+            {**found, "file": ".github/workflows/tests.yml", "line": None},
+        ],
+    }
+    lines = logic.repair_placeholders(report, "Watchman", "v0.6.5", "v0.8.4")["findings"].split("\n")
+    assert len(set(lines)) == 3
+    assert lines[0].endswith("`custom_components/watchman/utils/parser_core.py:554`")
+    assert lines[2].endswith("`.github/workflows/tests.yml`")
+
+
+def test_placeholders_keep_a_hostile_file_name_inert():
+    report = {"score": 20, "findings": [{"severity": "HIGH", "rule_id": "X", "message": "m", "file": HOSTILE}]}
+    assert logic.repair_placeholders(report, "n", "v1", "v2")["findings"].endswith(f"`{HOSTILE}`")
+
+
+def test_placeholders_without_findings():
+    ph = logic.repair_placeholders({"score": 0, "findings": []}, "n", "v1", "v2")
+    assert ph["findings"] == ""
+
+
+def test_scan_installed_reads_each_integration(tmp_path):
+    (tmp_path / "good").mkdir()
+    (tmp_path / "good" / "manifest.json").write_bytes(json.dumps({"domain": "good", "name": "Good"}).encode())
+    (tmp_path / "good" / "__init__.py").write_bytes(b"import os\nos.system('x')\n")
+    reports, manifests = logic.scan_installed(tmp_path)
+    assert manifests["good"]["name"] == "Good"
+    assert reports["good"]["score"] > 0 and reports["good"]["target"] == "good"
+
+
+def test_scan_installed_skips_folders_without_a_readable_manifest(tmp_path):
+    (tmp_path / "broken").mkdir()
+    (tmp_path / "broken" / "manifest.json").write_bytes(b"{not json")
+    (tmp_path / "bare").mkdir()
+    assert logic.scan_installed(tmp_path) == ({}, {})
+    assert logic.scan_installed(tmp_path / "missing") == ({}, {})
+
+
+def _symlink(link, target):
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError as exc:  # Windows without the symlink privilege
+        pytest.skip(f"cannot create a symlink here: {exc}")
+
+
+def _integration(folder, repo="o/r"):
+    folder.mkdir(parents=True)
+    manifest = {"domain": folder.name, "name": folder.name, "issue_tracker": f"https://github.com/{repo}/issues"}
+    (folder / "manifest.json").write_bytes(json.dumps(manifest).encode())
+
+
+def test_scan_installed_skips_a_link_into_another_installed_folder(tmp_path):
+    # Spook links its sub integrations from spook/integrations/ into custom_components/.
+    _integration(tmp_path / "parent")
+    _integration(tmp_path / "parent" / "integrations" / "child")
+    _symlink(tmp_path / "child", tmp_path / "parent" / "integrations" / "child")
+    reports, manifests = logic.scan_installed(tmp_path)
+    assert sorted(reports) == sorted(manifests) == ["parent"]
+    assert logic.match_domain("o/r", manifests) == "parent"
+
+
+def test_scan_installed_keeps_a_link_to_code_outside(tmp_path):
+    # A developer's checkout linked into custom_components/ is the only copy: it is scored.
+    _integration(tmp_path / "elsewhere" / "dev")
+    root = tmp_path / "custom_components"
+    root.mkdir()
+    _symlink(root / "dev", tmp_path / "elsewhere" / "dev")
+    reports, _ = logic.scan_installed(root)
+    assert list(reports) == ["dev"]
+
+
+def test_matching_domains_lists_every_folder_of_a_repository():
+    manifests = {"a": {"documentation": "https://github.com/o/r"}, "b": {"issue_tracker": "https://github.com/o/r/issues"}}
+    assert logic.matching_domains("o/r", manifests) == ["a", "b"]
+    assert logic.matching_domains("o/x", manifests) == []

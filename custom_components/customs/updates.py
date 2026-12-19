@@ -1,0 +1,225 @@
+"""Audit each pending HACS update of an installed custom integration, and raise a Repair when it is risky.
+
+Audits clone from GitHub: they run in the executor, one at a time, after Home Assistant has started.
+A failed audit raises no Repair: the risk is unknown, and false alarms teach people to ignore real ones.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import shutil
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from homeassistant.const import EVENT_STATE_CHANGED, STATE_ON
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    callback,
+)
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.start import async_at_started
+from homeassistant.helpers.storage import Store
+
+from ha_customs.gittree import GitError
+
+from . import logic
+from .const import (
+    CONF_GITHUB_TOKEN,
+    CONF_THRESHOLD,
+    DEFAULT_THRESHOLD,
+    DOMAIN,
+    RETRY_AFTER,
+    SIGNAL_UPDATES,
+    UPDATE_PLATFORMS,
+)
+
+_LOGGER = logging.getLogger(__name__)
+STARTUP_DELAY = 60  # seconds after Home Assistant has started: HACS publishes all its states at once
+ISSUE_GIT_MISSING = "git_missing"
+
+
+def issue_id(domain: str) -> str:
+    return f"risky_update_{domain}"
+
+
+@dataclass
+class Pending:
+    entity_id: str
+    repo: str
+    installed: str
+    latest: str
+    release_url: str
+    status: str = "pending"  # pending, audited, failed
+    report: dict | None = None
+    error: str | None = None
+
+    @property
+    def key(self) -> str:
+        return f"{self.repo.lower()}|{self.installed}|{self.latest}"
+
+
+@callback
+def _is_update(event_data: Any) -> bool:
+    return event_data["entity_id"].startswith("update.")
+
+
+class UpdateAuditor:
+    def __init__(self, hass: HomeAssistant, entry, installed) -> None:
+        self.hass, self.entry, self.installed = hass, entry, installed
+        self.pending: dict[str, Pending] = {}  # by domain
+        self._store: Store[dict] = Store(hass, 1, f"{DOMAIN}.audits")
+        self._cache: dict[str, dict] = {}  # diff reports by Pending.key
+        self._lock = asyncio.Lock()
+        self._in_flight: set[str] = set()
+        self._warned: set[tuple[str, str]] = set()
+        self._domains: dict[str, str] = {}  # update entity -> the domain it was matched to
+        self._retries: dict[str, CALLBACK_TYPE] = {}  # by domain
+        self._unsubs: list[CALLBACK_TYPE] = []
+
+    @property
+    def threshold(self) -> int:
+        return int(self.entry.options.get(CONF_THRESHOLD, DEFAULT_THRESHOLD))
+
+    async def async_start(self) -> None:
+        if await self.hass.async_add_executor_job(shutil.which, "git") is None:
+            ir.async_create_issue(self.hass, DOMAIN, ISSUE_GIT_MISSING, is_fixable=False,
+                                  severity=ir.IssueSeverity.WARNING, translation_key=ISSUE_GIT_MISSING)
+            return
+        ir.async_delete_issue(self.hass, DOMAIN, ISSUE_GIT_MISSING)
+        self._cache = await self._store.async_load() or {}
+        self._unsubs.append(async_at_started(self.hass, self._on_started))
+
+    @callback
+    def async_stop(self) -> None:
+        for unsub in (*self._unsubs, *self._retries.values()):
+            unsub()
+        self._unsubs.clear()
+        self._retries.clear()
+
+    @callback
+    def _on_started(self, hass: HomeAssistant) -> None:
+        self._unsubs.append(async_call_later(hass, STARTUP_DELAY, self._begin))
+
+    @callback
+    def _begin(self, _now: datetime) -> None:
+        self._unsubs.append(self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._on_state_changed,
+                                                       event_filter=_is_update))
+        for entity_id in self.hass.states.async_entity_ids("update"):
+            self._evaluate(entity_id)
+
+    @callback
+    def _on_state_changed(self, event: Event[EventStateChangedData]) -> None:
+        self._evaluate(event.data["entity_id"])
+
+    @callback
+    def _evaluate(self, entity_id: str) -> None:
+        registered = er.async_get(self.hass).async_get(entity_id)
+        if registered is None or registered.platform not in UPDATE_PLATFORMS:
+            return
+        state = self.hass.states.get(entity_id)
+        attrs = state.attributes if state else {}
+        target = logic.release_target(attrs.get("release_url"))
+        hits = logic.matching_domains(target[0], self.installed.data.manifests) if target else []
+        domain = hits[0] if len(hits) == 1 else None
+        if target and not hits:
+            _LOGGER.debug("%s: %s matches no installed integration, not audited", entity_id, target[0])
+        elif len(hits) > 1:
+            # Auditing one of them would be a guess: the report would be shown for the wrong folder.
+            _LOGGER.debug("%s: %s matches several installed integrations (%s), not audited",
+                          entity_id, target[0], ", ".join(hits))
+        installed, latest = attrs.get("installed_version"), attrs.get("latest_version")
+        previous = self._domains.get(entity_id)
+        if state is None or state.state != STATE_ON or domain is None or not installed or not latest:
+            # Installed, skipped, or nothing we can audit.
+            if previous:
+                self._forget(entity_id, previous)
+            return
+        if previous and previous != domain:
+            self._forget(entity_id, previous)
+        self._domains[entity_id] = domain
+
+        new = Pending(entity_id, target[0], str(installed), str(latest), attrs["release_url"])
+        current = self.pending.get(domain)
+        if current and current.key == new.key and current.status != "failed":
+            return  # an unrelated attribute changed
+        self.pending[domain] = new
+        if (cached := self._cache.get(new.key)) is not None:
+            new.status, new.report = "audited", cached
+        elif new.key not in self._in_flight:
+            self._in_flight.add(new.key)
+            self.entry.async_create_background_task(self.hass, self._audit(domain, new), f"{DOMAIN} audit {new.key}")
+        self._apply(domain)
+
+    @callback
+    def _forget(self, entity_id: str, domain: str) -> None:
+        self._domains.pop(entity_id, None)
+        self.pending.pop(domain, None)
+        if unsub := self._retries.pop(domain, None):
+            unsub()
+        self._apply(domain)
+
+    async def _audit(self, domain: str, audited: Pending) -> None:
+        token = self.entry.options.get(CONF_GITHUB_TOKEN) or None
+        try:
+            async with self._lock:
+                report = await self.hass.async_add_executor_job(
+                    logic.audit_update, audited.repo, audited.installed, audited.latest, token)
+        except (GitError, OSError, ValueError) as exc:
+            self._failed(domain, audited, str(exc)[:200])
+            return
+        finally:
+            self._in_flight.discard(audited.key)
+        self._cache[audited.key] = report
+        keep = {p.key for p in self.pending.values()} | {audited.key}
+        # Saved at once, not delayed: changing an option reloads the entry, and the cache must survive it.
+        await self._store.async_save({k: v for k, v in self._cache.items() if k in keep})
+        current = self.pending.get(domain)
+        if current and current.key == audited.key:
+            current.status, current.report, current.error = "audited", report, None
+            self._apply(domain)
+
+    @callback
+    def _failed(self, domain: str, audited: Pending, message: str) -> None:
+        current = self.pending.get(domain)
+        if not current or current.key != audited.key:
+            return  # superseded while it ran
+        current.status, current.error = "failed", message
+        if (domain, message) not in self._warned:
+            self._warned.add((domain, message))
+            _LOGGER.warning("Cannot audit the update of %s from %s to %s: %s",
+                            domain, audited.installed, audited.latest, message)
+        if unsub := self._retries.pop(domain, None):
+            unsub()
+
+        @callback
+        def retry(_now: datetime) -> None:
+            self._retries.pop(domain, None)
+            self._evaluate(audited.entity_id)
+
+        self._retries[domain] = async_call_later(self.hass, RETRY_AFTER, retry)
+        self._apply(domain)
+
+    @callback
+    def _apply(self, domain: str) -> None:
+        p = self.pending.get(domain)
+        if p and p.report is not None and logic.raises_repair(p.report["score"], self.threshold):
+            name = self.installed.data.manifests.get(domain, {}).get("name") or domain
+            ir.async_create_issue(
+                self.hass, DOMAIN, issue_id(domain),
+                is_fixable=False,
+                severity=ir.IssueSeverity(logic.issue_severity(p.report["level"])),
+                learn_more_url=p.release_url,
+                translation_key="risky_update",
+                translation_placeholders=logic.repair_placeholders(p.report, str(name), p.installed, p.latest),
+            )
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id(domain))
+        async_dispatcher_send(self.hass, SIGNAL_UPDATES)

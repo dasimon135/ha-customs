@@ -1,0 +1,67 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Customs",
+        "description": "Scores the installed custom integrations and audits each update HACS proposes before you install it. A score sorts, it does not certify."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Customs is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "threshold": "Repair threshold",
+          "github_token": "GitHub token (optional)"
+        },
+        "data_description": {
+          "threshold": "An update whose new risk score reaches this value raises a Repair. 15 is one HIGH finding or three MEDIUM ones.",
+          "github_token": "Read-only token, no scope needed. Without it GitHub allows 60 requests an hour."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "risk_score": {
+        "name": "Risk score"
+      },
+      "update_risk": {
+        "name": "Update risk"
+      }
+    }
+  },
+  "issues": {
+    "risky_update": {
+      "title": "Risky update for {name}",
+      "description": "Updating {name} from {from_version} to {to_version} brings a risk score of {score}/100.\n\n{findings}\n\nA score sorts, it does not certify. Read the release notes before you update."
+    },
+    "git_missing": {
+      "title": "Customs cannot audit updates",
+      "description": "The git command is not installed on this system, so updates are not audited. The installed integrations are still scored."
+    }
+  },
+  "services": {
+    "scan": {
+      "name": "Scan",
+      "description": "Scans the installed custom integrations again and returns the reports.",
+      "fields": {
+        "domain": {
+          "name": "Domain",
+          "description": "Scan this integration only."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "unknown_domain": {
+      "message": "No installed custom integration named {domain}."
+    },
+    "scan_failed": {
+      "message": "The scan failed: {error}"
+    }
+  }
+}

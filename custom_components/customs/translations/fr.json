@@ -1,0 +1,67 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Customs",
+        "description": "Note les intégrations personnalisées installées et audite chaque mise à jour que HACS propose, avant que vous ne l'installiez. Un score aide à trier, il ne certifie rien."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Customs est déjà configuré."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "threshold": "Seuil de réparation",
+          "github_token": "Jeton GitHub (facultatif)"
+        },
+        "data_description": {
+          "threshold": "Une mise à jour dont le nouveau score de risque atteint cette valeur crée une réparation. 15 correspond à un constat HIGH ou à trois constats MEDIUM.",
+          "github_token": "Jeton en lecture seule, sans aucune portée. Sans jeton, GitHub autorise 60 requêtes par heure."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "risk_score": {
+        "name": "Score de risque"
+      },
+      "update_risk": {
+        "name": "Risque de la mise à jour"
+      }
+    }
+  },
+  "issues": {
+    "risky_update": {
+      "title": "Mise à jour risquée pour {name}",
+      "description": "Mettre à jour {name} de {from_version} vers {to_version} donne un score de risque de {score}/100.\n\n{findings}\n\nUn score aide à trier, il ne certifie rien. Lisez les notes de version avant de mettre à jour."
+    },
+    "git_missing": {
+      "title": "Customs ne peut pas auditer les mises à jour",
+      "description": "La commande git n'est pas installée sur ce système : les mises à jour ne sont pas auditées. Les intégrations installées restent notées."
+    }
+  },
+  "services": {
+    "scan": {
+      "name": "Analyser",
+      "description": "Analyse de nouveau les intégrations personnalisées installées et renvoie les rapports.",
+      "fields": {
+        "domain": {
+          "name": "Domaine",
+          "description": "Analyser seulement cette intégration."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "unknown_domain": {
+      "message": "Aucune intégration personnalisée installée ne s'appelle {domain}."
+    },
+    "scan_failed": {
+      "message": "L'analyse a échoué : {error}"
+    }
+  }
+}

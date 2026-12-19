@@ -7,7 +7,7 @@ import zipfile
 import pytest
 from test_diff import BASE, MANIFEST, Repo
 
-from ha_customs import Severity, release
+from ha_customs import Severity, health, release
 from ha_customs.gittree import materialize
 
 INIT = "import logging\n\nLOG = logging.getLogger(__name__)\n"
@@ -196,3 +196,46 @@ def test_diff_without_the_old_zip_reports_every_discrepancy_of_the_new_one(repo)
     repo.release("v2")
     r = run_diff(repo, {"v2": make_zip(HONEST | {"vendored.py": "x = 1\n"})})
     assert r.release_audited and [f.rule_id for f in r.findings] == ["ZIP001"]
+
+
+class _Resp(io.BytesIO):
+    status = 200
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def _capture(monkeypatch):
+    seen = []
+
+    def urlopen(request, timeout):
+        seen.append(request)
+        return _Resp(json.dumps({}).encode())
+
+    monkeypatch.setattr(health.urllib.request, "urlopen", urlopen)
+    return seen
+
+
+def test_fetcher_with_token_authorises_api_calls(monkeypatch):
+    seen = _capture(monkeypatch)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    health.github_fetcher("tok")(health.API + "/repos/a/b")
+    assert seen[0].get_header("Authorization") == "Bearer tok"
+
+
+def test_fetcher_never_sends_the_token_outside_the_api(monkeypatch):
+    seen = _capture(monkeypatch)
+    health.github_fetcher("tok")("https://example.com/x")
+    assert seen[0].get_header("Authorization") is None
+
+
+def test_fetcher_without_token_sends_none(monkeypatch):
+    seen = _capture(monkeypatch)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    health.github_fetcher(None)(health.API + "/repos/a/b")
+    assert seen[0].get_header("Authorization") is None
