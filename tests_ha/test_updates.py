@@ -252,3 +252,12 @@ async def test_update_of_an_unknown_repository_says_so(hass, audit, git, caplog)
     caplog.set_level("DEBUG", logger="custom_components.customs")
     await started(hass, url="https://github.com/someone/else/releases/tag/v2")
     assert "someone/else matches no installed integration" in caplog.text
+
+
+async def test_update_matching_no_folder_is_kept_for_the_diagnostics(hass, audit, git):
+    entry = await started(hass, url="https://github.com/someone/else/releases/tag/v2")
+    assert entry.runtime_data.auditor.unmatched == {"update.thing_update": {
+        "repo": "someone/else", "reason": "no_matching_folder", "from_version": "v1", "to_version": "v2"}}
+    set_update(hass, state="off", installed="v2", latest="v2")
+    await settle(hass)
+    assert entry.runtime_data.auditor.unmatched == {}

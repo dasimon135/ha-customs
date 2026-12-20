@@ -58,9 +58,10 @@ class Pending:
     installed: str
     latest: str
     release_url: str
-    status: str = "pending"  # pending, audited, failed
+    status: str = "pending"  # pending, audited, failed, not_audited
     report: dict | None = None
     error: str | None = None
+    reason: str | None = None  # why not_audited: ambiguous, no_release_url
 
     @property
     def key(self) -> str:
@@ -81,7 +82,9 @@ class UpdateAuditor:
         self._lock = asyncio.Lock()
         self._in_flight: set[str] = set()
         self._warned: set[tuple[str, str]] = set()
-        self._domains: dict[str, str] = {}  # update entity -> the domain it was matched to
+        self._domains: dict[str, set[str]] = {}  # update entity -> the domains it was matched to
+        # Pending updates of the update platforms that no installed folder matches: shown in the diagnostics.
+        self.unmatched: dict[str, dict[str, str | None]] = {}
         self._retries: dict[str, CALLBACK_TYPE] = {}  # by domain
         self._unsubs: list[CALLBACK_TYPE] = []
 
@@ -132,28 +135,38 @@ class UpdateAuditor:
         state = self.hass.states.get(entity_id)
         attrs = state.attributes if state else {}
         target = logic.release_target(attrs.get("release_url"))
-        hits = logic.matching_domains(target[0], self.installed.data.manifests) if target else []
-        domain = hits[0] if len(hits) == 1 else None
-        if target and not hits:
-            _LOGGER.debug("%s: %s matches no installed integration, not audited", entity_id, target[0])
-        elif len(hits) > 1:
-            # Auditing one of them would be a guess: the report would be shown for the wrong folder.
-            _LOGGER.debug("%s: %s matches several installed integrations (%s), not audited",
-                          entity_id, target[0], ", ".join(hits))
+        repo = target[0] if target else logic.release_repo(attrs.get("release_url"))
+        hits = logic.matching_domains(repo, self.installed.data.manifests) if repo else []
         installed, latest = attrs.get("installed_version"), attrs.get("latest_version")
-        previous = self._domains.get(entity_id)
-        if state is None or state.state != STATE_ON or domain is None or not installed or not latest:
-            # Installed, skipped, or nothing we can audit.
-            if previous:
-                self._forget(entity_id, previous)
+        self.unmatched.pop(entity_id, None)
+        if state is None or state.state != STATE_ON or not installed or not latest:
+            self._forget(entity_id)  # installed or skipped
             return
-        if previous and previous != domain:
-            self._forget(entity_id, previous)
-        self._domains[entity_id] = domain
+        if not hits:
+            # No sensor to show it on: the diagnostics list it.
+            _LOGGER.debug("%s: %s matches no installed integration, not audited", entity_id, repo)
+            self.unmatched[entity_id] = {"repo": repo, "reason": "no_matching_folder" if repo else "no_release_url",
+                                         "from_version": str(installed), "to_version": str(latest)}
+            self._forget(entity_id)
+            return
+        self._forget(entity_id, keep=set(hits))
+        self._domains[entity_id] = set(hits)
+        if len(hits) > 1 or target is None:
+            if len(hits) > 1:
+                # Auditing one of them would be a guess: the report would be shown for the wrong folder.
+                _LOGGER.debug("%s: %s matches several installed integrations (%s), not audited",
+                              entity_id, repo, ", ".join(hits))
+            reason = "ambiguous" if len(hits) > 1 else "no_release_url"
+            for domain in hits:
+                self.pending[domain] = Pending(entity_id, repo, str(installed), str(latest),
+                                               str(attrs.get("release_url")), status="not_audited", reason=reason)
+                self._apply(domain)
+            return
 
-        new = Pending(entity_id, target[0], str(installed), str(latest), attrs["release_url"])
+        domain = hits[0]
+        new = Pending(entity_id, repo, str(installed), str(latest), attrs["release_url"])
         current = self.pending.get(domain)
-        if current and current.key == new.key and current.status != "failed":
+        if current and current.key == new.key and current.status in ("pending", "audited"):
             return  # an unrelated attribute changed
         self.pending[domain] = new
         if (cached := self._cache.get(new.key)) is not None:
@@ -164,12 +177,13 @@ class UpdateAuditor:
         self._apply(domain)
 
     @callback
-    def _forget(self, entity_id: str, domain: str) -> None:
-        self._domains.pop(entity_id, None)
-        self.pending.pop(domain, None)
-        if unsub := self._retries.pop(domain, None):
-            unsub()
-        self._apply(domain)
+    def _forget(self, entity_id: str, keep: set[str] | None = None) -> None:
+        """Drop what `entity_id` showed on the folders it no longer applies to (all but `keep`)."""
+        for domain in self._domains.pop(entity_id, set()) - (keep or set()):
+            self.pending.pop(domain, None)
+            if unsub := self._retries.pop(domain, None):
+                unsub()
+            self._apply(domain)
 
     async def _audit(self, domain: str, audited: Pending) -> None:
         token = self.entry.options.get(CONF_GITHUB_TOKEN) or None

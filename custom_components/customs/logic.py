@@ -29,6 +29,12 @@ def release_target(url: object) -> tuple[str, str] | None:
     return (m[1], unquote(m[2])) if m else None
 
 
+def release_repo(url: object) -> str | None:
+    """OWNER/REPO from any GitHub URL of an update entity, release tag or not."""
+    m = REPO_URL.match(url.strip()) if isinstance(url, str) else None
+    return m[1].removesuffix(".git") if m else None
+
+
 def manifest_repo(manifest: dict) -> str | None:
     """OWNER/REPO, lower case, from the GitHub URL of a manifest's issue tracker or documentation."""
     for key in ("issue_tracker", "documentation"):

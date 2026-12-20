@@ -119,4 +119,5 @@ class UpdateRisk(SensorEntity):
             "from_version": pending.installed,
             "to_version": pending.latest,
             "error": pending.error,
+            "reason": pending.reason,
         }

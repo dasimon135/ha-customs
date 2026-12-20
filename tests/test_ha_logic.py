@@ -196,3 +196,14 @@ def test_scan_installed_keeps_scoring_when_one_folder_breaks_the_scanner(tmp_pat
     assert [f["rule_id"] for f in bad["findings"]] == ["CODE099"]
     assert "RuntimeError: analyser bug" in bad["findings"][0]["message"]
     assert "analyser bug" in caplog.text
+
+
+@pytest.mark.parametrize(("url", "repo"), [
+    ("https://github.com/Owner/repo", "Owner/repo"),
+    ("https://github.com/owner/repo.git", "owner/repo"),
+    ("https://github.com/owner/repo/releases/tag/v2", "owner/repo"),
+    ("https://gitlab.com/owner/repo", None),
+    (None, None),
+])
+def test_release_repo_from_any_github_url(url, repo):
+    assert logic.release_repo(url) == repo
