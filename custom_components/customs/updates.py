@@ -28,6 +28,7 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 
+from ha_customs import __version__
 from ha_customs.gittree import GitError
 
 from . import logic
@@ -94,7 +95,11 @@ class UpdateAuditor:
                                   severity=ir.IssueSeverity.WARNING, translation_key=ISSUE_GIT_MISSING)
             return
         ir.async_delete_issue(self.hass, DOMAIN, ISSUE_GIT_MISSING)
-        self._cache = await self._store.async_load() or {}
+        stored = await self._store.async_load() or {}
+        # An audit made by other rules says nothing about what these rules find: new rules must also reach
+        # the updates that were already pending when ha-customs itself was updated.
+        self._cache = {key: report for key, report in stored.items()
+                       if isinstance(report, dict) and (report.get("tool") or {}).get("version") == __version__}
         self._unsubs.append(async_at_started(self.hass, self._on_started))
 
     @callback

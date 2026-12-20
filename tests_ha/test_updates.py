@@ -120,6 +120,26 @@ async def test_cache_survives_a_reload(hass, audit, git):
     assert issue(hass) is not None
 
 
+def _stored(hass_storage, report_):
+    hass_storage[f"{DOMAIN}.audits"] = {"version": 1, "minor_version": 1, "key": f"{DOMAIN}.audits",
+                                        "data": {"owner/repo|v1|v2": report_}}
+
+
+async def test_audit_cached_by_another_version_of_the_tool_is_run_again(hass, hass_storage, audit, git):
+    """New rules must reach the updates already pending: an audit from older rules is not reused."""
+    _stored(hass_storage, report(0) | {"tool": {"name": "ha-customs", "version": "0.0.1"}})
+    await started(hass)
+    audit.assert_called_once()
+    assert issue(hass) is not None  # the fresh audit scores 15, the stale one 0
+
+
+async def test_audit_cached_by_this_version_is_reused(hass, hass_storage, audit, git):
+    _stored(hass_storage, report(15))
+    await started(hass)
+    audit.assert_not_called()
+    assert issue(hass) is not None
+
+
 # Failures
 
 

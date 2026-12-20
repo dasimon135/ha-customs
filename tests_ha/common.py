@@ -14,6 +14,7 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.customs.const import CONF_THRESHOLD, DOMAIN
 from custom_components.customs.updates import STARTUP_DELAY
+from ha_customs import __version__
 
 URL = "https://github.com/owner/repo/releases/tag/v2"
 ENTITY = "update.thing_update"
@@ -30,7 +31,8 @@ def write_integration(hass, domain: str, code: bytes, repo: str = "owner/repo") 
 
 def report(score: int, level: str = "medium") -> dict:
     findings = [{"severity": "HIGH", "rule_id": "EXEC001", "message": "runs a shell"}] if score else []
-    return {"schema_version": 1, "kind": "diff", "score": score, "level": level, "findings": findings}
+    return {"schema_version": 1, "kind": "diff", "tool": {"name": "ha-customs", "version": __version__},
+            "score": score, "level": level, "findings": findings}
 
 
 def set_update(hass, state="on", installed="v1", latest="v2", url=URL, **extra):
