@@ -47,7 +47,8 @@ ha-customs diff OWNER/REPO v1 v2 --fail-above 4
 ```
 
 The score counts only what is new. A changed argument counts as new; a moved line or a moved file does
-not. Exit code 2 means the diff could not run, which is not a verdict.
+not. Exit code 2 means the diff could not run, which is not a verdict. Every command exits 2 on an
+unexpected error, never 1, which means "above the threshold".
 
 | rule | what changed | scored |
 |---|---|---|
@@ -137,7 +138,10 @@ What to know:
 
 - A failed audit (network, GitHub rate limit, clone) raises no Repair: the risk is unknown, and
   false alarms teach people to ignore the real ones. The sensor says why, and the audit is retried
-  at the next change of the update, or after 6 hours.
+  at the next change of the update, or after 6 hours. An unexpected error is a failure too, with
+  its trace in the log; a folder the scanner cannot handle is reported as not analysed.
+- Audits remembered across restarts are dropped when ha-customs itself changes version, so new
+  rules also reach the updates already pending.
 - Update audits clone from GitHub with `git`. Home Assistant OS and the container image ship it. On
   an install without git, a Repair says so and only the installed code is scored.
 - GitHub is called without a token (60 requests an hour). The options accept a read-only token,
@@ -268,10 +272,11 @@ GitHub mention or an issue reference to the page. Checked against GitHub's own r
 
 | rule | what | scored |
 |---|---|---|
-| MAN001-003 | manifest missing, unreadable, or lacking domain/name/version | yes |
+| MAN001-003 | manifest missing, unreadable (not an object, requirements not a list of strings), or lacking domain/name/version | yes |
 | MAN010 | requirement installed from a URL or VCS instead of PyPI | yes |
 | MAN011 / MAN012 | requirement with no version constraint / with a range (`>=`) | LOW / info only |
 | MAN020-022 | no codeowners, no documentation, no `iot_class` | LOW |
+| CODE000 / CODE099 | file does not parse (too deeply nested included) / not read: a link leaving the integration, not a regular file, over 64 MB | MEDIUM |
 | CODE001-003, CODE010, CODE011, CODE020 | `eval`/`exec`, `os.system`, `subprocess` (incl. `asyncio`), `pickle` | yes |
 | CODE030 | references `secrets.yaml`, `.storage/auth`, `core.config_entries` | yes |
 | CODE040 | decodes an encoded payload and `eval`/`exec`s it in the same file | yes |
