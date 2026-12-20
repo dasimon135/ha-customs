@@ -4,3 +4,21 @@ scan:
       required: false
       selector:
         text:
+report:
+  fields:
+    domain:
+      required: false
+      selector:
+        text:
+mark_reviewed:
+  fields:
+    domain:
+      required: true
+      selector:
+        text:
+clear_review:
+  fields:
+    domain:
+      required: true
+      selector:
+        text:

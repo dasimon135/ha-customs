@@ -27,7 +27,18 @@
   "entity": {
     "sensor": {
       "risk_score": {
-        "name": "Risk score"
+        "name": "Risk score",
+        "state_attributes": {
+          "review": {
+            "name": "Review",
+            "state": {
+              "not_needed": "Not needed",
+              "pending": "To review",
+              "reviewed": "Reviewed",
+              "changed": "Changed since the review"
+            }
+          }
+        }
       },
       "update_risk": {
         "name": "Update risk"
@@ -52,6 +63,36 @@
         "domain": {
           "name": "Domain",
           "description": "Scan this integration only."
+        }
+      }
+    },
+    "report": {
+      "name": "Report",
+      "description": "Returns the reports of the last scan, without scanning again.",
+      "fields": {
+        "domain": {
+          "name": "Domain",
+          "description": "Return the report of this integration only."
+        }
+      }
+    },
+    "mark_reviewed": {
+      "name": "Mark as reviewed",
+      "description": "Records that you looked at an installed integration. It stays quiet until a finding that weighs on its score, or a capability, changes.",
+      "fields": {
+        "domain": {
+          "name": "Domain",
+          "description": "The installed integration you reviewed."
+        }
+      }
+    },
+    "clear_review": {
+      "name": "Clear the review",
+      "description": "Forgets that an installed integration was reviewed.",
+      "fields": {
+        "domain": {
+          "name": "Domain",
+          "description": "The installed integration."
         }
       }
     }

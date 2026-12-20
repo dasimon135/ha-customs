@@ -1,8 +1,10 @@
 {
   "domain": "customs",
   "name": "Customs",
+  "after_dependencies": ["frontend", "lovelace"],
   "codeowners": ["@dasimon135"],
   "config_flow": true,
+  "dependencies": ["http"],
   "documentation": "https://github.com/dasimon135/ha-customs",
   "integration_type": "service",
   "iot_class": "cloud_polling",
