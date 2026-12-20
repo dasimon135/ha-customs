@@ -137,7 +137,20 @@ Settings > Devices & services.
   finding, or three MEDIUM ones). The Repair goes away when the update is installed, skipped, or
   replaced by a newer release, which is then audited.
 - **`customs.scan`**: rescans and returns the reports in report schema v1, the same contract as the
-  command line, for every installed custom integration or for one `domain`.
+  command line, for every installed custom integration or for one `domain`. **`customs.report`**
+  returns the reports of the last scan without scanning again.
+- **Reviews**: `customs.mark_reviewed` records that you looked at an installed integration. Its risk
+  score sensor's `review` attribute then reads `reviewed` instead of `pending` (at or above the
+  threshold) or `not_needed`. What a review vouches for is a fingerprint of the findings that weigh
+  on the score (without their line numbers, since any edit moves them) and of the capabilities: when
+  that changes, `review` reads `changed`. `customs.clear_review` forgets a review.
+- **Card**: the integration ships a dashboard card, `custom:customs-card`, registered as a dashboard
+  resource for you (add it from the card picker, or as `type: custom:customs-card`; `title` is
+  optional). In English or French, after Home Assistant's language. It shows what needs a decision:
+  each update above the threshold, with the capabilities it adds and buttons to compare it on GitHub,
+  skip it (`update.skip`) or install it after a confirmation; then each installed integration at or
+  above the threshold that you have not reviewed, with its capabilities, its findings on demand and a
+  button to mark it reviewed. Reviewed integrations, other pending updates and a rescan button follow.
 
 What to know:
 

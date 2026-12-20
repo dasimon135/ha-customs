@@ -40,6 +40,8 @@ jobs:
       # requirements_test.txt pins pytest-homeassistant-custom-component, which pins Home Assistant.
       - run: python -m pip install --disable-pip-version-check -r requirements_test.txt -e .
       - run: python -m pytest tests_ha -q
+      # The card's model and markup, under the Node the runner already has: no DOM, no dependency.
+      - run: node --test tests_card/
 
   hassfest:
     name: hassfest

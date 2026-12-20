@@ -14,6 +14,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN
 from .coordinator import InstalledCoordinator
+from .frontend import async_register_card
 from .reviews import Reviews
 from .services import async_setup_services
 from .updates import UpdateAuditor
@@ -34,6 +35,8 @@ type CustomsConfigEntry = ConfigEntry[CustomsData]
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async_setup_services(hass)
+    # Here rather than per entry: a dashboard that names the card must load even with no entry set up.
+    await async_register_card(hass)
     return True
 
 
