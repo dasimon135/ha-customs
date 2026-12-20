@@ -368,14 +368,35 @@ def test_mistyped_requirements_are_unreadable(tmp_path, requirements):
     ("eval(" + "+".join(["1"] * 500) + ")\n", "CODE001"),
     ("x = open(" + "+".join(["a"] * 2000) + ", 'w')\n", None),
     ("x = a" + ".b" * 2000 + "()\n", None),
-    # Too deep for the parser itself: nobody can import it, but the audit must still say so.
-    ("x = " + "+".join(["1"] * 100_000) + "\n", "CODE000"),
+    # Too deep for the parser on a small stack. Python 3.14 measures the real C stack: this fails to parse
+    # on Windows (1 MB) and parses on Linux (8 MB). Either way the audit finishes; the next test pins CODE000.
+    ("x = " + "+".join(["1"] * 100_000) + "\n", None),
 ])
 def test_deeply_nested_code_is_still_analysed(tmp_path, code, rule):
     r = scan(make(tmp_path, code=code))
     if rule:
         assert rule in ids(r)
     assert "CODE099" not in ids(r)
+
+
+@pytest.mark.parametrize("error", [RecursionError("maximum recursion depth exceeded"), MemoryError()])
+def test_code_too_deep_for_the_parser_is_reported(tmp_path, monkeypatch, error):
+    """Whatever stack the platform gives the parser, giving up on a file is reported, never a crash nor silence."""
+    import ast
+
+    from ha_customs.rules import code as code_rules
+
+    class GivingUpAst:  # only the scanner's view of ast: pytest needs the real one to report a failure
+        def __getattr__(self, name):
+            return getattr(ast, name)
+
+        @staticmethod
+        def parse(*args, **kwargs):
+            raise error
+
+    monkeypatch.setattr(code_rules, "ast", GivingUpAst())
+    r = scan(make(tmp_path, code="x = 1\n"))
+    assert "CODE000" in ids(r) and "CODE099" not in ids(r)
 
 
 def test_oversized_source_is_declared_not_read(tmp_path, monkeypatch):
