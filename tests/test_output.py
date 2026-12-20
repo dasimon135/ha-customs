@@ -70,6 +70,26 @@ def test_release_json_is_valid(tmp_path):
     assert out["kind"] == "release" and any(f["file"].startswith("zip:") for f in out["findings"] if f["file"])
 
 
+def _described(kind: str) -> set[str]:
+    keys = set(SCHEMA["properties"])
+    for branch in SCHEMA["allOf"]:
+        kinds = branch["if"]["properties"]["kind"]
+        if kind in kinds.get("enum", [kinds.get("const")]):
+            keys |= set(branch["then"]["properties"])
+    return keys
+
+
+def test_every_field_a_report_emits_is_described_in_the_schema(tmp_path):
+    repo = Repo(tmp_path / "r")
+    repo.release("v1", {BASE + "__init__.py": "X = 1\n"}, manifest={})
+    repo.release("v2", {BASE + "__init__.py": "X = 2\n"})
+    reports = {"scan": scan(integration(tmp_path / "s", {"__init__.py": THEFT})).to_dict(),
+               "diff": diff(str(repo.path), "v1", "v2").to_dict(),
+               "release": Report("o/r v1", [], kind="release").to_dict()}
+    for kind, out in reports.items():
+        assert set(out) - _described(kind) == set(), kind
+
+
 def test_order_does_not_depend_on_discovery_order():
     findings = [Finding("NET010", Severity.INFO, "contacts host a.org", "b.py", 3),
                 Finding("CODE001", Severity.HIGH, "eval", "b.py", 9),
@@ -123,6 +143,56 @@ def test_markdown_diff_report(tmp_path):
     assert "## No longer present (1)" in out and "CODE010" in out
 
 
+RISKY = ("import os\nfrom homeassistant.components.frontend import add_extra_js_url\n"
+         "def f(hass):\n    os.system('x')\n    add_extra_js_url(hass, '/x')\n")
+
+
+def test_gaps_say_what_was_not_read(tmp_path):
+    from ha_customs.coverage import gaps
+
+    root = integration(tmp_path, {"__init__.py": "X = 1\n", "card.js": "x", "b`d.py": "def (:\n"})
+    assert gaps(scan(root).coverage) == ["1 file(s) not read", "1 JavaScript/HTML file(s) not analysed"]
+    assert gaps(scan(integration(tmp_path / "clean", {"__init__.py": "X = 1\n"})).coverage) == []
+    assert gaps(None) == []
+
+
+def test_markdown_scan_shows_capabilities_and_coverage(tmp_path):
+    root = integration(tmp_path, {"__init__.py": RISKY, "card.js": "x", "b`d.py": "def (:\n"})
+    out = markdown.render(scan(root))
+    assert "## Capabilities" in out and "- `process_exec`: runs other programs" in out
+    assert "## Coverage" in out and "- 1 JavaScript/HTML file(s) not analysed" in out
+    assert "Not read: ``custom_components/demo/b`d.py``" in out  # audited text, in a code span
+
+
+def test_markdown_scan_read_in_full_says_so(tmp_path):
+    out = markdown.render(scan(integration(tmp_path, {"__init__.py": "X = 1\n"})))
+    assert "## Coverage" in out and "Every file that can run was read." in out and "## Capabilities" not in out
+
+
+def test_markdown_diff_leads_with_new_capabilities(tmp_path):
+    repo = Repo(tmp_path / "r")
+    repo.release("v1", {BASE + "__init__.py": "X = 1\n"}, manifest={})
+    repo.release("v2", {BASE + "__init__.py": RISKY, BASE + "www/card.js": "x"})
+    out = markdown.render(diff(str(repo.path), "v1", "v2"))
+    assert "**New capabilities:** `process_exec` (runs other programs), `serves_frontend`" in out
+    assert "- 1 JavaScript/HTML file(s) not analysed" in out
+
+
+def test_text_output_shows_capabilities_and_gaps(tmp_path, capsys):
+    root = integration(tmp_path, {"__init__.py": RISKY, "card.js": "x"})
+    main(["scan", str(root)])
+    out = capsys.readouterr().out
+    assert "  capabilities: process_exec, serves_frontend" in out
+    assert "  coverage: 1 JavaScript/HTML file(s) not analysed" in out
+    repo = Repo(tmp_path / "r")
+    repo.release("v1", {BASE + "__init__.py": "X = 1\n"}, manifest={})
+    repo.release("v2", {BASE + "__init__.py": RISKY})
+    main(["diff", str(repo.path), "v1", "v2"])
+    out = capsys.readouterr().out
+    assert "  new capabilities: process_exec (runs other programs), serves_frontend" in out
+    assert "not analysed" not in out
+
+
 def test_markdown_model_review_is_labelled(tmp_path):
     report = review(integration(tmp_path, {"__init__.py": THEFT}), Fake({"findings": [entry()]}))
     out = markdown.render(report)
@@ -143,3 +213,18 @@ def test_cli_formats(tmp_path, capsys):
     assert capsys.readouterr().out.startswith("# ha-customs scan")
     with pytest.raises(SystemExit):
         main(["scan", str(root), "--json", "--format", "markdown"])
+
+
+@pytest.mark.parametrize("argv", [["scan", "."], ["diff", ".", "v1", "v2"], ["update", "o/r", "v2", "--previous", "v1"]])
+def test_an_unexpected_error_is_exit_2_not_a_verdict(monkeypatch, capsys, argv):
+    """Exit 1 means "above the threshold": a crash must never read as a verdict, in CI or in the Action."""
+    from ha_customs import cli
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("analyser bug")
+
+    monkeypatch.setattr(cli, "scan", boom)
+    monkeypatch.setattr(cli, "diff", boom)
+    assert main(argv) == 2
+    err = capsys.readouterr().err
+    assert "RuntimeError: analyser bug" in err and "not a verdict" in err

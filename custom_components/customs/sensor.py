@@ -85,7 +85,9 @@ class RiskScore(CoordinatorEntity[InstalledCoordinator], SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any] | None:
         if not (report := self._report):
             return None
-        return {"level": report["level"], "findings": len(report["findings"])}
+        # Whether every file that can run was read; a failed scan has no coverage, so not.
+        return {"level": report["level"], "findings": len(report["findings"]),
+                "coverage_complete": bool((report.get("coverage") or {}).get("complete"))}
 
 
 class UpdateRisk(SensorEntity):
@@ -119,4 +121,5 @@ class UpdateRisk(SensorEntity):
             "from_version": pending.installed,
             "to_version": pending.latest,
             "error": pending.error,
+            "reason": pending.reason,
         }

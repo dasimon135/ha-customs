@@ -109,10 +109,19 @@ def test_malicious_update(repo):
         manifest={"requirements": ["foo==1.0", "totally-legit==0.1"], "codeowners": ["@someone-else"]},
     )
     r = repo.diff()
-    assert {"CODE030", "DIFF001", "DIFF010", "DIFF020", "DIFF030"} <= ids(r)
+    assert {"CODE030", "CODE070", "DIFF001", "DIFF010", "DIFF020"} <= ids(r)
+    # The added module is CODE070, Python imports it: not also DIFF030, which would count it twice.
+    assert "DIFF030" not in ids(r)
     assert r.new_hosts == ["collect.evil-example.net"]
-    assert r.level == "medium" and r.score == 15 + 5 + 1 + 1 + 5
+    assert r.score == 15 + 5 + 1 + 1 + 15
     assert BASE + "telemetry.py" in r.changed_files["added"]
+
+
+def test_changed_compiled_module_is_declared_once(repo):
+    repo.release("v2", {BASE + "helper.so": b"\x7fELF\0one"})
+    repo.release("v3", {BASE + "helper.so": b"\x7fELF\0two"})
+    r = repo.diff("v2", "v3")
+    assert [(f.rule_id, f.severity) for f in r.findings] == [("DIFF030", Severity.MEDIUM)]
 
 
 @pytest.mark.parametrize(
@@ -128,6 +137,23 @@ def test_dependency_changes(repo, new, rule):
 def test_dependency_replaced_by_a_git_url(repo):
     repo.release("v2", manifest={"requirements": ["foo @ git+https://github.com/x/foo"]})
     assert {"MAN010", "DIFF003"} <= ids(repo.diff())
+
+
+def test_requirements_that_are_not_a_list_are_reported_not_spelled_out(repo):
+    repo.release("v2", manifest={"requirements": "foo==1.0"})
+    r = repo.diff()
+    assert "MAN002" in ids(r) and not ids(r) & {"DIFF001", "DIFF002", "DIFF003"}
+    assert {f.message for f in r.findings if f.rule_id == "DIFF004"} == {"dependency removed: foo==1.0"}
+
+
+def test_a_decoy_folder_cannot_stop_the_audit(repo):
+    """HACS installs one folder; a second one with a hostile manifest and deep code must not crash the diff."""
+    deep = "x = " + "+".join(["1"] * 100_000) + "\n"
+    repo.release("v2", {"custom_components/decoy/manifest.json": "[1]", "custom_components/decoy/tool.py": deep,
+                        BASE + "__init__.py": "import os\n\ndef f():\n    os.system('ls')\n    os.system('id')\n"})
+    r = repo.diff()
+    # The deep file parses or not depending on the platform's stack (see test_rules); either way the diff goes on.
+    assert {"MAN002", "CODE010"} <= ids(r)
 
 
 def test_export_ignore_cannot_hide_a_file(repo):

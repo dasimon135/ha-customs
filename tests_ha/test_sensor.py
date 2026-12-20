@@ -9,7 +9,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.customs import async_remove_config_entry_device
 from custom_components.customs.const import CONF_THRESHOLD, DOMAIN
 
-from .common import started, write_integration
+from .common import set_update, settle, started, write_integration
 
 
 def entity_id(hass, domain: str, kind: str) -> str | None:
@@ -116,3 +116,31 @@ async def test_failed_audit_keeps_its_cause_visible(hass, audit, git):
     state = hass.states.get(entity_id(hass, "thing", "update_risk"))
     assert state.state == STATE_UNKNOWN
     assert state.attributes["status"] == "failed" and state.attributes["error"] == "rate limited"
+
+
+async def test_update_of_a_repository_installed_twice_is_shown_as_not_audited(hass, audit, git):
+    write_integration(hass, "other", b"")  # same repository as "thing"
+    await started(hass)
+    audit.assert_not_called()
+    for domain in ("thing", "other"):
+        state = hass.states.get(entity_id(hass, domain, "update_risk"))
+        assert state.state == STATE_UNKNOWN
+        assert (state.attributes["status"], state.attributes["reason"]) == ("not_audited", "ambiguous")
+    set_update(hass, state="off", installed="v2", latest="v2")
+    await settle(hass)
+    assert hass.states.get(entity_id(hass, "other", "update_risk")).attributes["status"] == "none"
+
+
+async def test_update_without_a_release_tag_is_shown_as_not_audited(hass, audit, git):
+    await started(hass, url="https://github.com/owner/repo")
+    audit.assert_not_called()
+    state = hass.states.get(entity_id(hass, "thing", "update_risk"))
+    assert (state.attributes["status"], state.attributes["reason"]) == ("not_audited", "no_release_url")
+
+
+async def test_update_that_can_be_audited_again_is_audited(hass, audit, git):
+    await started(hass, url="https://github.com/owner/repo")
+    set_update(hass)  # the release URL now names the tag: same versions, auditable
+    await settle(hass)
+    audit.assert_called_once_with("owner/repo", "v1", "v2", None)
+    assert hass.states.get(entity_id(hass, "thing", "update_risk")).attributes["status"] == "audited"

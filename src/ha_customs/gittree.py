@@ -8,6 +8,8 @@ could hide a file from the audit. Not `git checkout`: it runs filters. Only plum
 from __future__ import annotations
 
 import os
+import re
+import shutil
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -15,6 +17,10 @@ from pathlib import Path, PurePosixPath
 SYMLINK = "120000"
 SUBMODULE = "160000"
 GIT_TIMEOUT = 300  # seconds; a clone of a large repository on a slow link stays well under this
+GITHUB = "https://github.com/"
+FULL_SHA = re.compile(r"[0-9a-f]{40}")
+# Blob bytes read from git per call: memory follows the largest file, not the whole tree.
+BATCH_BYTES = 8 * 1024 * 1024
 
 
 class GitError(Exception):
@@ -41,9 +47,27 @@ def git(repo: Path | None, *args: str, data: bytes | None = None) -> bytes:
     return proc.stdout
 
 
-def clone(repo: str, dest: Path) -> Path:
-    """Bare clone of a public GitHub repository (OWNER/REPO): nothing is checked out."""
-    git(None, "clone", "--quiet", "--bare", f"https://github.com/{repo}.git", str(dest))
+def clone(repo: str, dest: Path, refs: list[str] | tuple[str, ...] = ()) -> Path:
+    """Bare copy of a public GitHub repository (OWNER/REPO): nothing is checked out.
+
+    With `refs`, only those commits are fetched, at depth 1: an audit reads two trees, not the history
+    (22 MB instead of 104 MB for a large repository). GitHub serves a tag, a branch or a full SHA that
+    way, not an abbreviated SHA: when one of the refs cannot be fetched, or does not resolve once
+    fetched, the whole history is cloned instead, as without `refs`.
+    """
+    url = f"{GITHUB}{repo}.git"
+    if refs:
+        try:
+            git(None, "init", "--quiet", "--bare", str(dest))
+            # A SHA lands in FETCH_HEAD; a name gets a local ref of the same name, for `resolve`.
+            specs = [ref if FULL_SHA.fullmatch(ref) else f"+{ref}:refs/tags/{ref}" for ref in refs]
+            git(dest, "fetch", "--quiet", "--depth", "1", "--no-tags", url, *specs)
+            for ref in refs:
+                resolve(dest, ref)
+            return dest
+        except GitError:
+            shutil.rmtree(dest, ignore_errors=True)
+    git(None, "clone", "--quiet", "--bare", url, str(dest))
     return dest
 
 
@@ -61,12 +85,12 @@ def unsafe_path(path: str) -> bool:
 def materialize(repo: Path, ref: str, dest: Path) -> Tree:
     tree = Tree(resolve(repo, ref), dest)
     dest.mkdir(parents=True, exist_ok=True)
-    listing = git(repo, "ls-tree", "-r", "-z", "--full-tree", tree.sha)
+    listing = git(repo, "ls-tree", "-r", "-z", "-l", "--full-tree", tree.sha)
     seen: set[str] = set()
-    wanted: list[tuple[str, str]] = []
+    wanted: list[tuple[str, str, int]] = []
     for entry in filter(None, listing.split(b"\0")):
         meta, _, raw = entry.partition(b"\t")
-        mode, _, oid = meta.decode().split()
+        mode, _, oid, size = meta.decode().split()  # size is "-" for a submodule
         path = raw.decode("utf-8", errors="surrogateescape")
         tree.files[path] = (mode, oid)
         if mode == SYMLINK:
@@ -80,19 +104,34 @@ def materialize(repo: Path, ref: str, dest: Path) -> Tree:
             tree.skipped[path] = "collides with another path differing only by case"
         else:
             seen.add(path.lower())
-            wanted.append((path, oid))
+            wanted.append((path, oid, int(size)))
 
-    out = git(repo, "cat-file", "--batch", data="".join(oid + "\n" for _, oid in wanted).encode())
-    pos = 0
-    for path, _ in wanted:
-        end = out.index(b"\n", pos)
-        size = int(out[pos:end].split()[2])
-        blob = out[end + 1 : end + 1 + size]
-        pos = end + 1 + size + 1
-        target = dest / path
-        try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(blob)
-        except (OSError, UnicodeError) as exc:
-            tree.skipped[path] = f"could not be extracted: {exc.__class__.__name__}"
+    for batch in _batches(wanted):
+        out = git(repo, "cat-file", "--batch", data="".join(oid + "\n" for _, oid, _ in batch).encode())
+        view = memoryview(out)  # slices of it are written without a copy
+        pos = 0
+        for path, _, _ in batch:
+            end = out.index(b"\n", pos)
+            size = int(out[pos:end].split()[2])
+            blob = view[end + 1 : end + 1 + size]
+            pos = end + 1 + size + 1
+            target = dest / path
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(blob)
+            except (OSError, UnicodeError) as exc:
+                tree.skipped[path] = f"could not be extracted: {exc.__class__.__name__}"
     return tree
+
+
+def _batches(wanted: list[tuple[str, str, int]]) -> list[list[tuple[str, str, int]]]:
+    """Consecutive groups of at most BATCH_BYTES of blobs; a larger blob is a group of its own."""
+    out: list[list[tuple[str, str, int]]] = []
+    total = BATCH_BYTES + 1
+    for item in wanted:
+        if total + item[2] > BATCH_BYTES:
+            out.append([])
+            total = 0
+        out[-1].append(item)
+        total += item[2]
+    return out

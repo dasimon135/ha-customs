@@ -94,6 +94,7 @@ def test_extra_files_are_weighted_by_what_they_can_do(repo, tmp_path):
     assert ("ZIP001", "zip:www/card.js") not in got
     assert any("2 non-Python file(s)" in f.message and "1 JavaScript" in f.message for f in found)
     assert got[("ZIP001", "zip:lib.so")] == Severity.HIGH
+    assert not [f for f in found if f.rule_id == "CODE070"]  # ZIP001 already says it, at the same severity
     assert got[("ZIP001", "zip:__pycache__/a.cpython.pyc")] == Severity.HIGH
 
 
@@ -239,3 +240,35 @@ def test_fetcher_without_token_sends_none(monkeypatch):
     monkeypatch.delenv("GH_TOKEN", raising=False)
     health.github_fetcher(None)(health.API + "/repos/a/b")
     assert seen[0].get_header("Authorization") is None
+
+
+def corrupt_deflate(files):
+    """A zip whose central directory is intact but whose first member's compressed stream is garbage."""
+    import struct
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, content in files.items():
+            z.writestr(name, content)
+    data = bytearray(buf.getvalue())
+    start = 30 + sum(struct.unpack("<HH", data[26:30]))  # the first local header, then its data
+    data[start + 10 : start + 60] = b"\xff" * 50
+    return bytes(data)
+
+
+def test_corrupt_compressed_stream_is_not_audited_but_says_so(repo, tmp_path):
+    import random
+
+    rng = random.Random(1)  # incompressible enough that the garbage lands inside the deflate stream
+    init = "".join(f"v{i} = {rng.random()}\n" for i in range(3000))
+    found = audit(repo, tmp_path, corrupt_deflate({"__init__.py": init, "manifest.json": json.dumps(MANIFEST)}))
+    assert [f.rule_id for f in found] == ["ZIP000"] and found[0].severity == Severity.MEDIUM
+
+
+def test_unpack_keeps_fingerprints_not_contents(tmp_path):
+    import hashlib
+
+    shipped, problems = release.unpack(make_zip({"a.py": "x = 1\n", "www/c.js": b"\0" * 1000}), tmp_path)
+    # The content is on disk; memory holds one digest per file, whatever the archive weighs.
+    assert shipped == {"a.py": hashlib.sha256(b"x = 1\n").hexdigest(), "www/c.js": hashlib.sha256(b"\0" * 1000).hexdigest()}
+    assert (tmp_path / "www" / "c.js").read_bytes() == b"\0" * 1000 and problems == []

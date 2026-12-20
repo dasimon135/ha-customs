@@ -47,7 +47,8 @@ ha-customs diff OWNER/REPO v1 v2 --fail-above 4
 ```
 
 The score counts only what is new. A changed argument counts as new; a moved line or a moved file does
-not. Exit code 2 means the diff could not run, which is not a verdict.
+not. Exit code 2 means the diff could not run, which is not a verdict. Every command exits 2 on an
+unexpected error, never 1, which means "above the threshold".
 
 | rule | what changed | scored |
 |---|---|---|
@@ -122,12 +123,17 @@ Settings > Devices & services.
 
 - **Risk score**: one device per installed custom integration, with a sensor scoring its installed
   code (0 to 100, kept in the history). Rescanned at startup and once a day, without any network.
+  Its `coverage_complete` attribute is false when part of the code was not read (JavaScript,
+  binaries, a file that does not parse): the score only speaks for what was.
 - **Update risk**: when HACS proposes an update of an installed custom integration, the integration
   runs the equivalent of `ha-customs update` from the installed version to the proposed one. The
-  sensor shows the score of what changes. Its `status` attribute reads `none`, `pending`, `audited`
-  or `failed`, and `error` gives the cause of a failure.
+  sensor shows the score of what changes. Its `status` attribute reads `none`, `pending`, `audited`,
+  `failed` or `not_audited`; `error` gives the cause of a failure and `reason` why an update was not
+  audited (`ambiguous`: its repository is installed in several folders; `no_release_url`: the update
+  names no release tag).
 - **Repair**: an update whose score reaches the threshold raises a Repair with the three most severe
-  findings and a link to the release notes. The threshold is an option, 15 by default (one HIGH
+  findings, the capabilities the new version adds, what the audit could not read, a link to GitHub's
+  comparison of the two versions and one to the release notes. The threshold is an option, 15 by default (one HIGH
   finding, or three MEDIUM ones). The Repair goes away when the update is installed, skipped, or
   replaced by a newer release, which is then audited.
 - **`customs.scan`**: rescans and returns the reports in report schema v1, the same contract as the
@@ -137,7 +143,10 @@ What to know:
 
 - A failed audit (network, GitHub rate limit, clone) raises no Repair: the risk is unknown, and
   false alarms teach people to ignore the real ones. The sensor says why, and the audit is retried
-  at the next change of the update, or after 6 hours.
+  at the next change of the update, or after 6 hours. An unexpected error is a failure too, with
+  its trace in the log; a folder the scanner cannot handle is reported as not analysed.
+- Audits remembered across restarts are dropped when ha-customs itself changes version, so new
+  rules also reach the updates already pending.
 - Update audits clone from GitHub with `git`. Home Assistant OS and the container image ship it. On
   an install without git, a Repair says so and only the installed code is scored.
 - GitHub is called without a token (60 requests an hour). The options accept a read-only token,
@@ -145,8 +154,10 @@ What to know:
 - Only integrations are audited. HACS also updates cards and themes, which are JavaScript, and
   ha-customs analyses Python: auditing them would suggest a safety it does not provide.
 - An update is matched to an installed folder through the GitHub URL in its manifest
-  (`issue_tracker` or `documentation`). An update that matches no folder, or several, is not audited,
-  and a debug log says which. A repository renamed since its manifest was written does not match:
+  (`issue_tracker` or `documentation`). An update that matches several folders is shown as
+  `not_audited` on each; one that matches none has no sensor, and is listed in the diagnostics
+  (Settings > Devices & services > Customs > Download diagnostics), with the scores, coverage and
+  audit status of every folder. The GitHub token is redacted there. A repository renamed since its manifest was written does not match:
   GitHub redirects the old name, but the integration compares names.
   A folder that is a link to another installed folder, like the sub integrations Spook links into
   `custom_components/`, is not scored twice.
@@ -259,6 +270,14 @@ Every report starts with `schema_version` (an integer, `1` today), `kind` (`scan
   where that folder sits on the machine. Files from a release archive carry a `zip:` prefix.
 - `message` and `snippet` quote the audited repository: treat them as untrusted text.
 - `llm` is `null` unless `--llm` ran, and its score is never folded into the top-level `score`.
+- `capabilities` lists what the code can do (`process_exec`, `dynamic_code`, `native_code`,
+  `raw_socket`, `fs_outside`, `sensitive_ref`, `ha_credentials`, `runtime_install`,
+  `serves_frontend`), read from the findings and never scored. A diff adds `capabilities_added`:
+  what the new version can do that the old one could not, its release zip included.
+- `coverage` says what was read: `complete` is true only when every file that can run was analysed.
+  It counts the Python files read, names those that were not (`not_read`), and counts JavaScript and
+  other binaries, which are never analysed. A score only speaks for what was read. For a diff, it is
+  about the files that changed.
 
 **Markdown** is for people: a registry page, a pull request comment. Everything quoted from the
 audited repository is escaped or put in code spans, so it cannot add a link, an image, HTML, a
@@ -268,16 +287,26 @@ GitHub mention or an issue reference to the page. Checked against GitHub's own r
 
 | rule | what | scored |
 |---|---|---|
-| MAN001-003 | manifest missing, unreadable, or lacking domain/name/version | yes |
+| MAN001-003 | manifest missing, unreadable (not an object, requirements not a list of strings), or lacking domain/name/version | yes |
 | MAN010 | requirement installed from a URL or VCS instead of PyPI | yes |
 | MAN011 / MAN012 | requirement with no version constraint / with a range (`>=`) | LOW / info only |
 | MAN020-022 | no codeowners, no documentation, no `iot_class` | LOW |
-| CODE001-003, CODE010, CODE011, CODE020 | `eval`/`exec`, `os.system`, `subprocess` (incl. `asyncio`), `pickle` | yes |
-| CODE030 | references `secrets.yaml`, `.storage/auth`, `core.config_entries` | yes |
-| CODE040 | decodes an encoded payload and `eval`/`exec`s it in the same file | yes |
+| CODE000 / CODE099 | file does not parse (too deeply nested included) / not read: a link leaving the integration, not a regular file, over 64 MB | MEDIUM |
+| CODE001-003 | `eval`/`exec`, `runpy`, `compile`, `__import__`, `importlib` loading a module from a file | yes |
+| CODE004 | an attribute of `os`, `subprocess`, `builtins`, `ctypes`, `importlib`... looked up by a computed name | MEDIUM |
+| CODE010, CODE011 | `os.system`/`popen`/`exec*`/`spawn*`/`posix_spawn*`, `pty.spawn`; `subprocess` (incl. `asyncio`) | yes |
+| CODE020 | `pickle` / `marshal` loads | HIGH |
+| CODE030 | references `secrets.yaml`, `.storage/auth`, `core.config_entries`, the Supervisor token, Nabu Casa's `.cloud` login | HIGH |
+| CODE031 | `hass.auth` creates a system user, a refresh token or an access token | MEDIUM |
+| CODE040 | decodes an encoded payload (base64, hex, zlib, lzma, bz2, gzip, codecs) and `eval`/`exec`s it in the same file | CRITICAL |
+| CODE060 | loads a native library through `ctypes` | MEDIUM |
+| CODE070 | compiled module Python can import: `.so`, `.pyd`, `.pyc` outside `__pycache__` | HIGH |
+| CODE080 | installs a package at runtime (`install_package`, `pip`) | HIGH |
+| CODE090 | serves files or JavaScript to the browser (static paths, `add_extra_js_url`, a custom panel) | info only |
 | CODE050 / CODE051 | writes / deletes a path provably outside the integration folder | yes |
 | NET001 / NET002 | URL with a public raw IP / plain HTTP to a public host | yes |
 | NET010 | public host named in a URL literal (the host inventory, `hosts` in the report) | info only |
+| NET020 | opens a raw network connection (`socket`, `asyncio.open_connection`) | info only |
 | DEP001 | pinned requirement with known vulnerabilities (`--online`) | yes |
 | HEALTH001 | repository archived (`--github`) | MEDIUM |
 | HEALTH002 | last commit more than 365 days ago (LOW) / 730 days (MEDIUM) | yes |
@@ -287,12 +316,16 @@ GitHub mention or an issue reference to the page. Checked against GitHub's own r
 | HEALTH007 | `hacs.json` requires a Home Assistant newer than the current release | MEDIUM |
 | HEALTH000 | repository not found (MEDIUM), or the lookup failed so health is unknown (info) | |
 
-Import aliases (`import os as o`, `from subprocess import run as r`) are resolved per file.
+Names are resolved per file: import aliases (`import os as o`, `from subprocess import run as r`),
+`from os import *`, a dangerous callable bound to another name (`run = os.system`), `builtins.`,
+`getattr(os, "system")` and `importlib.import_module("os")` / `__import__("os")` with a literal name.
 
 ## Limits (read these)
 
-- No data-flow analysis. A path or URL built at runtime is not seen; `getattr`/`importlib`
-  indirection is not followed; a name re-bound after its import is still read as the import.
+- No data-flow analysis. A path, URL or name built at runtime is not seen: `getattr` and
+  `import_module` are followed only with a literal name (a computed name on a dangerous module is
+  CODE004). Resolution is not flow-sensitive: a name bound to `os.system` anywhere in a file is read
+  as `os.system` everywhere in it, and a name re-bound after its import is still read as the import.
 - Path checks only flag what is provably outside the integration (absolute, `..`, or climbing above
   the root from `__file__`). `hass.config.path()` is Home Assistant's own mechanism and is not flagged.
 - The host inventory covers URL literals only, not hosts assembled in code or fetched at runtime.

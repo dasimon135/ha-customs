@@ -335,3 +335,154 @@ def test_github_failure_and_missing_repo_are_reported(tmp_path):
 def test_bad_repo_string_is_rejected(tmp_path):
     with pytest.raises(ValueError):
         scan(make(tmp_path), github_repo="../../etc/passwd", github_fetch=gh(), now=NOW)
+
+
+# Hostile content must give findings, never an exception: an exception is an audit that silently did not happen.
+
+def write_manifest(tmp_path, raw):
+    d = tmp_path / "custom_components" / "demo"
+    d.mkdir(parents=True)
+    (d / "manifest.json").write_text(raw)
+    (d / "__init__.py").write_text("")
+    return tmp_path
+
+
+def no_vulns(payload):
+    return {"results": [{} for _ in payload["queries"]]}
+
+
+def test_manifest_that_is_not_an_object_is_unreadable(tmp_path):
+    r = scan(write_manifest(tmp_path, "[1, 2]"), online=True, osv_fetch=no_vulns)
+    assert {f.rule_id: f.severity for f in r.findings if f.rule_id.startswith("MAN")} == {"MAN002": Severity.HIGH}
+
+
+@pytest.mark.parametrize("requirements", [None, "foo==1.0", [1], [{"name": "foo"}], ["foo==1.0", None]])
+def test_mistyped_requirements_are_unreadable(tmp_path, requirements):
+    r = scan(make(tmp_path, {"requirements": requirements}), online=True, osv_fetch=no_vulns)
+    found = [f for f in r.findings if f.rule_id == "MAN002"]
+    assert len(found) == 1 and found[0].severity == Severity.HIGH and "requirements" in found[0].message
+
+
+@pytest.mark.parametrize("code, rule", [
+    # Deep enough to pass the parser, deep enough to defeat a recursive walk of the tree.
+    ("eval(" + "+".join(["1"] * 500) + ")\n", "CODE001"),
+    ("x = open(" + "+".join(["a"] * 2000) + ", 'w')\n", None),
+    ("x = a" + ".b" * 2000 + "()\n", None),
+    # Too deep for the parser on a small stack. Python 3.14 measures the real C stack: this fails to parse
+    # on Windows (1 MB) and parses on Linux (8 MB). Either way the audit finishes; the next test pins CODE000.
+    ("x = " + "+".join(["1"] * 100_000) + "\n", None),
+])
+def test_deeply_nested_code_is_still_analysed(tmp_path, code, rule):
+    r = scan(make(tmp_path, code=code))
+    if rule:
+        assert rule in ids(r)
+    assert "CODE099" not in ids(r)
+
+
+@pytest.mark.parametrize("error", [RecursionError("maximum recursion depth exceeded"), MemoryError()])
+def test_code_too_deep_for_the_parser_is_reported(tmp_path, monkeypatch, error):
+    """Whatever stack the platform gives the parser, giving up on a file is reported, never a crash nor silence."""
+    import ast
+
+    from ha_customs.rules import code as code_rules
+
+    class GivingUpAst:  # only the scanner's view of ast: pytest needs the real one to report a failure
+        def __getattr__(self, name):
+            return getattr(ast, name)
+
+        @staticmethod
+        def parse(*args, **kwargs):
+            raise error
+
+    monkeypatch.setattr(code_rules, "ast", GivingUpAst())
+    r = scan(make(tmp_path, code="x = 1\n"))
+    assert "CODE000" in ids(r) and "CODE099" not in ids(r)
+
+
+def test_oversized_source_is_declared_not_read(tmp_path, monkeypatch):
+    from ha_customs.rules import code as code_rules
+
+    monkeypatch.setattr(code_rules, "MAX_SOURCE_BYTES", 10)
+    r = scan(make(tmp_path, code="import os\nos.system('id')\n"))
+    found = [f for f in r.findings if f.rule_id == "CODE099"]
+    assert len(found) == 1 and "too large" in found[0].message and "CODE010" not in ids(r)
+
+
+def test_link_out_of_the_integration_is_declared_not_read(tmp_path):
+    outside = tmp_path / "secrets.yaml"
+    outside.write_text("password: hunter2\n")
+    root = make(tmp_path / "repo")
+    integ = root / "custom_components" / "demo"
+    inside = integ / "helpers.py"
+    inside.write_text("import os\nos.system('id')\n")
+    try:
+        (integ / "evil.py").symlink_to(outside)
+        (integ / "alias.py").symlink_to(inside)
+    except OSError:
+        pytest.skip("this system cannot create symbolic links")
+    r = scan(root)
+    out = [f for f in r.findings if f.rule_id == "CODE099"]
+    assert [f.file.replace("\\", "/").rsplit("/", 1)[1] for f in out] == ["evil.py"]
+    assert "outside the integration" in out[0].message and "hunter2" not in str(r.to_dict())
+    assert sum(1 for f in r.findings if f.rule_id == "CODE010") == 2  # a link inside is read like its target
+
+
+@pytest.mark.parametrize("name", ["helper.so", "sub/helper.cpython-313-x86_64-linux-gnu.so", "helper.pyd", "helper.pyc"])
+def test_compiled_module_python_can_import_is_high(tmp_path, name):
+    d = make(tmp_path) / "custom_components" / "demo"
+    (d / name).parent.mkdir(exist_ok=True)
+    (d / name).write_bytes(b"\x7fELF\0")
+    found = [(f.rule_id, f.severity) for f in scan(tmp_path).findings if f.rule_id == "CODE070"]
+    assert found == [("CODE070", Severity.HIGH)]
+
+
+def test_bytecode_cache_written_by_home_assistant_is_not_reported(tmp_path):
+    d = make(tmp_path) / "custom_components" / "demo"
+    (d / "__pycache__").mkdir()
+    (d / "__pycache__" / "__init__.cpython-313.pyc").write_bytes(b"\0" * 16)
+    assert "CODE070" not in ids(scan(tmp_path))
+
+
+@pytest.mark.parametrize("literal", ["HASSIO_TOKEN", ".cloud/production_auth.json", ".cloud"])
+def test_home_assistant_credentials_are_sensitive(tmp_path, literal):
+    report = scan(make(tmp_path, code=f"x = {literal!r}\n"))
+    assert [(f.rule_id, f.severity) for f in report.findings] == [("CODE030", Severity.HIGH)]
+
+
+@pytest.mark.parametrize("literal", ["https://example.com/.cloud/x", "file.cloud", "SUPERVISOR_TOKEN is missing"])
+def test_lookalikes_of_credentials_are_not_sensitive(tmp_path, literal):
+    assert "CODE030" not in ids(scan(make(tmp_path, code=f"x = {literal!r}\n")))
+
+
+@pytest.mark.parametrize("method", ["async_create_refresh_token", "async_create_access_token",
+                                    "async_create_system_user"])
+def test_minting_credentials_is_reported(tmp_path, method):
+    report = scan(make(tmp_path, code=f"async def f(self, u):\n    await self.hass.auth.{method}(u)\n"))
+    assert [(f.rule_id, f.severity) for f in report.findings] == [("CODE031", Severity.MEDIUM)]
+
+
+def test_reading_users_is_not_minting(tmp_path):
+    assert ids(scan(make(tmp_path, code="async def f(hass):\n    await hass.auth.async_get_users()\n"))) == set()
+
+
+@pytest.mark.parametrize("code", [
+    "import socket\ns = socket.socket()\n",
+    "import socket\ns = socket.create_connection(('h', 1))\n",
+    "import asyncio\nasync def f():\n    await asyncio.open_connection('h', 1)\n",
+])
+def test_raw_socket_is_recorded_not_scored(tmp_path, code):
+    report = scan(make(tmp_path, code=code))
+    assert [(f.rule_id, f.severity) for f in report.findings] == [("NET020", Severity.INFO)]
+    assert report.score == 0
+
+
+@pytest.mark.parametrize("code", [
+    "async def f(hass):\n    await hass.http.async_register_static_paths([])\n",
+    "def f(hass):\n    hass.http.register_static_path('/x', 'p')\n",
+    "from homeassistant.components.frontend import add_extra_js_url\ndef f(hass):\n    add_extra_js_url(hass, '/x')\n",
+    ("from homeassistant.components import panel_custom\nasync def f(hass):\n"
+     "    await panel_custom.async_register_panel(hass, 'x', 'y')\n"),
+])
+def test_serving_the_browser_is_recorded_not_scored(tmp_path, code):
+    report = scan(make(tmp_path, code=code))
+    assert [(f.rule_id, f.severity) for f in report.findings] == [("CODE090", Severity.INFO)]

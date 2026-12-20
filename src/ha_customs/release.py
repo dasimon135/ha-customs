@@ -16,6 +16,7 @@ import tempfile
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -59,9 +60,9 @@ def hacs_settings(tree: Tree) -> dict:
     return _json(tree.root / "hacs.json") or {}
 
 
-def unpack(data: bytes, dest: Path) -> tuple[dict[str, bytes], list[Finding]]:
-    """Return {path: content} for every auditable file, writing them under `dest`."""
-    files: dict[str, bytes] = {}
+def unpack(data: bytes, dest: Path) -> tuple[dict[str, str], list[Finding]]:
+    """Write every auditable file under `dest`; return {path: sha256}. Contents stay on disk, not in memory."""
+    files: dict[str, str] = {}
     problems: list[Finding] = []
 
     def refuse(name: str, why: str) -> None:
@@ -100,7 +101,7 @@ def unpack(data: bytes, dest: Path) -> tuple[dict[str, bytes], list[Finding]]:
             except (OSError, UnicodeError):
                 refuse(name, "a file that could not be extracted")
                 continue
-            files[name] = blob
+            files[name] = hashlib.sha256(blob).hexdigest()
     return files, problems
 
 
@@ -168,7 +169,8 @@ def compare(tree: Tree, data: bytes, work: Path) -> list[Finding]:
     dest.mkdir(parents=True)
     try:
         shipped, out = unpack(data, dest)
-    except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError) as exc:
+    # zlib.error / EOFError: a member's compressed stream is corrupt, which the central directory cannot show.
+    except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError, zlib.error, EOFError) as exc:
         return [Finding("ZIP000", Severity.MEDIUM, f"the release zip could not be audited: {exc}")]
     domain = (_json(dest / "manifest.json") or {}).get("domain")
     prefix = _git_side(tree, domain if isinstance(domain, str) else None)
@@ -181,8 +183,7 @@ def compare(tree: Tree, data: bytes, work: Path) -> list[Finding]:
     # (a built frontend is hundreds of them).
     quiet: dict[str, list[tuple[str, str, Severity]]] = {"ZIP001": [], "ZIP002": []}
 
-    for name, blob in sorted(shipped.items()):
-        digest = hashlib.sha256(blob).hexdigest()
+    for name, digest in sorted(shipped.items()):
         if name not in tagged:
             sev = _severity(name, dest / name)
             if sev <= Severity.LOW:
@@ -198,7 +199,7 @@ def compare(tree: Tree, data: bytes, work: Path) -> list[Finding]:
                 out.append(found)
             continue
         try:
-            same = _text(original.read_bytes()) == _text(blob)
+            same = _text(original.read_bytes()) == _text((dest / name).read_bytes())
         except OSError:
             continue  # the tag side was unauditable and is reported as such
         if not same and name.lower().endswith(".json"):
@@ -226,7 +227,8 @@ def compare(tree: Tree, data: bytes, work: Path) -> list[Finding]:
     in_zip = relative(scan(dest).findings, dest)
     new, _ = subtract([f for f in in_tag if f.rule_id != "NET010"], [f for f in in_zip if f.rule_id != "NET010"])
     out += [replace(f, message="only in the release zip: " + f.message, file="zip:" + f.file if f.file else None)
-            for f in new if not f.rule_id.startswith("MAN")]  # manifest differences are ZIP002
+            # Manifest differences are ZIP002, and a compiled module only in the zip is already ZIP001 (HIGH).
+            for f in new if not f.rule_id.startswith("MAN") and f.rule_id != "CODE070"]
     known = {f.message for f in in_tag if f.rule_id == "NET010"}
     for f in {f.message: f for f in in_zip if f.rule_id == "NET010" and f.message not in known}.values():
         host = f.message.removeprefix("contacts host ")
@@ -288,7 +290,7 @@ def check(repo: str, tag: str, fetch: health.Fetcher | None = None, fetch_asset:
         raise GitError(f"not an OWNER/REPO string: {repo!r}")
     with tempfile.TemporaryDirectory(prefix="ha-customs-", ignore_cleanup_errors=True) as tmp:
         work = Path(tmp)
-        tree = materialize(clone(repo, work / "clone.git"), tag, work / "tag" / "repo")
+        tree = materialize(clone(repo, work / "clone.git", [tag]), tag, work / "tag" / "repo")
         report = Report(target=f"{repo} {tag}", kind="release")
         if not hacs_settings(tree).get("zip_release"):
             report.findings.append(Finding("ZIP007", Severity.INFO,

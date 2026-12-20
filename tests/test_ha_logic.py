@@ -57,7 +57,7 @@ HOSTILE = "[click](https://evil.example) ![x](https://evil.example/a.png) @someo
 
 def test_placeholders_neutralise_hostile_text():
     report = {"score": 20, "findings": [{"severity": "HIGH", "rule_id": "EXEC001", "message": HOSTILE}] * 4}
-    ph = logic.repair_placeholders(report, "Evil [x](y)", "v1", "v2")
+    ph = logic.repair_placeholders(report, "Evil [x](y)", "v1", "v2", "o/r")
     assert "](" not in ph["findings"].replace("\\](", "") and "](" not in ph["name"].replace("\\](", "")
     assert ph["findings"].count("\n") == 2  # three findings at most
     assert ph["score"] == "20"
@@ -74,7 +74,7 @@ def test_placeholders_say_where_each_finding_is():
             {**found, "file": ".github/workflows/tests.yml", "line": None},
         ],
     }
-    lines = logic.repair_placeholders(report, "Watchman", "v0.6.5", "v0.8.4")["findings"].split("\n")
+    lines = logic.repair_placeholders(report, "Watchman", "v0.6.5", "v0.8.4", "o/r")["findings"].split("\n")
     assert len(set(lines)) == 3
     assert lines[0].endswith("`custom_components/watchman/utils/parser_core.py:554`")
     assert lines[2].endswith("`.github/workflows/tests.yml`")
@@ -82,12 +82,41 @@ def test_placeholders_say_where_each_finding_is():
 
 def test_placeholders_keep_a_hostile_file_name_inert():
     report = {"score": 20, "findings": [{"severity": "HIGH", "rule_id": "X", "message": "m", "file": HOSTILE}]}
-    assert logic.repair_placeholders(report, "n", "v1", "v2")["findings"].endswith(f"`{HOSTILE}`")
+    assert logic.repair_placeholders(report, "n", "v1", "v2", "o/r")["findings"].endswith(f"`{HOSTILE}`")
 
 
 def test_placeholders_without_findings():
-    ph = logic.repair_placeholders({"score": 0, "findings": []}, "n", "v1", "v2")
+    ph = logic.repair_placeholders({"score": 0, "findings": []}, "n", "v1", "v2", "o/r")
     assert ph["findings"] == ""
+
+
+def test_placeholders_name_new_capabilities_and_what_was_not_read():
+    report = {"score": 15, "findings": [], "capabilities_added": ["process_exec"],
+              "coverage": {"complete": False, "python_read": 1, "not_read": ["x.py"], "javascript": 2, "binaries": 0,
+                           "release_zip": False, "dependencies_checked": False}}
+    details = logic.repair_placeholders(report, "n", "v1", "v2", "o/r")["details"]
+    assert details == ("New capabilities: `process_exec` (runs other programs).\n\n"
+                       "Coverage: 1 file(s) not read; 2 JavaScript/HTML file(s) not analysed; "
+                       "release zip not compared with its tag.\n\n")
+
+
+@pytest.mark.parametrize("extra", [{}, {"capabilities_added": [], "coverage": {
+    "complete": True, "python_read": 3, "not_read": [], "javascript": 0, "binaries": 0, "release_zip": None,
+    "dependencies_checked": False}}])
+def test_placeholders_say_nothing_more_when_everything_was_read(extra):
+    # {}: a report cached by a version of the library without these fields.
+    assert logic.repair_placeholders({"score": 15, "findings": [], **extra}, "n", "v1", "v2", "o/r")["details"] == ""
+
+
+def test_placeholders_keep_an_unknown_capability_inert():
+    report = {"score": 15, "findings": [], "capabilities_added": ["[x](https://evil.example)"]}
+    details = logic.repair_placeholders(report, "n", "v1", "v2", "o/r")["details"]
+    assert "](" not in details.replace("\\](", "")
+
+
+def test_compare_link_quotes_the_versions():
+    ph = logic.repair_placeholders({"score": 15, "findings": []}, "n", "v1.0", "v2/x)(y", "Owner/Re.po")
+    assert ph["compare_url"] == "https://github.com/Owner/Re.po/compare/v1.0...v2%2Fx%29%28y"
 
 
 def test_scan_installed_reads_each_integration(tmp_path):
@@ -144,3 +173,37 @@ def test_matching_domains_lists_every_folder_of_a_repository():
     manifests = {"a": {"documentation": "https://github.com/o/r"}, "b": {"issue_tracker": "https://github.com/o/r/issues"}}
     assert logic.matching_domains("o/r", manifests) == ["a", "b"]
     assert logic.matching_domains("o/x", manifests) == []
+
+
+def test_scan_installed_keeps_scoring_when_one_folder_breaks_the_scanner(tmp_path, monkeypatch, caplog):
+    for name in ("bad", "good"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "manifest.json").write_bytes(json.dumps({"domain": name, "name": name}).encode())
+        (tmp_path / name / "__init__.py").write_bytes(b"import os\nos.system('x')\n")
+    real = logic.scan
+
+    def scan(folder):
+        if Path(folder).name == "bad":
+            raise RuntimeError("analyser bug")
+        return real(folder)
+
+    monkeypatch.setattr(logic, "scan", scan)
+    reports, manifests = logic.scan_installed(tmp_path)
+    assert set(reports) == set(manifests) == {"bad", "good"}
+    assert reports["good"]["score"] > 0
+    bad = reports["bad"]
+    assert bad["schema_version"] == 1 and bad["target"] == "bad"
+    assert [f["rule_id"] for f in bad["findings"]] == ["CODE099"]
+    assert "RuntimeError: analyser bug" in bad["findings"][0]["message"]
+    assert "analyser bug" in caplog.text
+
+
+@pytest.mark.parametrize(("url", "repo"), [
+    ("https://github.com/Owner/repo", "Owner/repo"),
+    ("https://github.com/owner/repo.git", "owner/repo"),
+    ("https://github.com/owner/repo/releases/tag/v2", "owner/repo"),
+    ("https://gitlab.com/owner/repo", None),
+    (None, None),
+])
+def test_release_repo_from_any_github_url(url, repo):
+    assert logic.release_repo(url) == repo

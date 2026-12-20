@@ -1,8 +1,10 @@
 """Static checks on Python sources (AST based).
 
-Import aliases are resolved per file (`import os as o`, `from subprocess import run as r`).
-Limitations: no data-flow analysis; a name re-bound after its import (`o = something_else`) is still
-read as the import; `importlib`/`getattr` indirection is not followed. This is triage, not proof.
+Names are resolved per file: import aliases, `from M import *`, rebindings of a dangerous callable,
+`getattr(x, "literal")` and `importlib.import_module("literal")` / `__import__("literal")`.
+Limitations: no data-flow analysis and no flow sensitivity (a name re-bound after its import is still read
+as the import); a name computed at runtime is not followed, only flagged when it reaches a dangerous
+module (CODE004). This is triage, not proof.
 """
 
 from __future__ import annotations
@@ -26,12 +28,45 @@ DANGEROUS_CALLS: dict[str, tuple[str, Severity]] = {
     "pickle.loads": ("CODE020", Severity.HIGH),
     "pickle.load": ("CODE020", Severity.HIGH),
     "marshal.loads": ("CODE020", Severity.HIGH),
+    "marshal.load": ("CODE020", Severity.HIGH),
+    # Code run from a file: a second stage the rules never see.
+    "runpy.run_path": ("CODE001", Severity.HIGH),
+    "runpy.run_module": ("CODE001", Severity.HIGH),
+    "importlib.util.spec_from_file_location": ("CODE003", Severity.MEDIUM),
+    "pty.spawn": ("CODE010", Severity.HIGH),
+    # Native code: ctypes calls any function of any library (libc's system() included).
+    **{f"ctypes.{loader}": ("CODE060", Severity.MEDIUM) for loader in (
+        "CDLL", "PyDLL", "WinDLL", "OleDLL", "cdll.LoadLibrary", "pydll.LoadLibrary", "windll.LoadLibrary")},
+    # A package installed at runtime is a dependency the manifest does not declare.
+    "homeassistant.util.package.install_package": ("CODE080", Severity.HIGH),
+    # The os functions that replace the process or start another one: os.system by other means.
+    **{f"os.{fn}": ("CODE010", Severity.HIGH) for fn in (
+        "execl", "execle", "execlp", "execlpe", "execv", "execve", "execvp", "execvpe", "spawnl", "spawnle",
+        "spawnlp", "spawnlpe", "spawnv", "spawnve", "spawnvp", "spawnvpe", "posix_spawn", "posix_spawnp")},
 }
+PIP_PREFIX = "pip."  # pip's own API: an install at runtime (CODE080)
+# Decoding or decompressing a payload; with eval/exec in the same file, CODE040.
+DECODERS = {"base64.b64decode", "base64.b32decode", "base64.a85decode", "base64.b85decode",
+            "base64.urlsafe_b64decode", "base64.decodebytes", "binascii.unhexlify", "binascii.a2b_base64",
+            "zlib.decompress", "lzma.decompress", "bz2.decompress", "gzip.decompress", "codecs.decode",
+            "bytes.fromhex"}
+# A dangerous module whose attribute is looked up by a computed name: what is called cannot be read (CODE004).
+SENSITIVE_MODULES = {"os", "subprocess", "builtins", "ctypes", "importlib", "pty", "runpy", "marshal", "pickle"}
 SUBPROCESS_PREFIX = "subprocess."
 # asyncio's process API spawns the same way; the shell variant takes a single command string.
 ASYNCIO_PROCESS = {"asyncio.create_subprocess_exec": False, "asyncio.create_subprocess_shell": True}
 # Specific files only: a bare ".storage" is the normal Store location (HACS itself uses it).
 SENSITIVE_STRINGS = ("secrets.yaml", ".storage/auth", "auth_provider", "core.config_entries")
+# Credentials matched as a whole literal, not inside one: the Supervisor API token, and Nabu Casa's cloud login
+# (<config>/.cloud/<mode>_auth.json). A URL or a sentence that mentions them is not a lookup.
+CREDENTIALS = ("SUPERVISOR_TOKEN", "HASSIO_TOKEN", "production_auth.json", ".cloud")
+# Recorded (INFO), not scored: evidence of what an integration can do, common in legitimate ones.
+RAW_SOCKETS = {"socket.socket", "socket.create_connection", "socket.create_server", "asyncio.open_connection",
+               "asyncio.start_server"}
+# By method name: files or JavaScript served to the browser, which runs them with the user's session.
+SERVES_BROWSER = {"async_register_static_paths", "register_static_path", "add_extra_js_url", "async_register_panel"}
+# Calls on hass.auth that create a user or a token: a way into Home Assistant that outlives the integration.
+MINTS = {"async_create_refresh_token", "async_create_access_token", "async_create_system_user"}
 # Filesystem writes (CODE050) and destructive operations (CODE051), by resolved call name.
 WRITE_FUNCS = {"shutil.copy", "shutil.copy2", "shutil.copyfile", "shutil.copytree", "os.makedirs", "os.mkdir"}
 DESTRUCTIVE_FUNCS = {"shutil.rmtree", "shutil.move", "os.remove", "os.unlink", "os.rmdir", "os.removedirs",
@@ -43,39 +78,118 @@ URL_HOST = re.compile(r"^https?://([A-Za-z0-9.-]+)", re.IGNORECASE)
 IP_URL = re.compile(r"https?://(\d{1,3}(?:\.\d{1,3}){3})")
 # A URL literal starting with http:// and a host. Bare "http://" (prefix checks) and prose do not match.
 PLAIN_HTTP = re.compile(r"^http://([A-Za-z0-9.-]+)", re.IGNORECASE)
+# Read into memory whole. The largest legitimate source of the calibration corpus is 27 MB of embedded images.
+MAX_SOURCE_BYTES = 64 * 1024 * 1024
+COMPILED_SUFFIXES = (".so", ".pyd", ".pyc")
 
 
-def _import_aliases(tree: ast.AST) -> dict[str, str]:
-    """Map each locally bound import name to its full dotted target."""
-    aliases: dict[str, str] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for a in node.names:
-                # `import os.path` binds `os`; `import os.path as p` binds `p` to os.path.
-                aliases[a.asname or a.name.split(".")[0]] = a.name if a.asname else a.name.split(".")[0]
-        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            for a in node.names:
-                if a.name != "*":
-                    aliases[a.asname or a.name] = f"{node.module}.{a.name}"
-    return aliases
+def _credential(literal: str) -> str | None:
+    if literal in CREDENTIALS:
+        return literal
+    if literal.startswith(".cloud/"):
+        return ".cloud"
+    return "production_auth.json" if literal.endswith("/production_auth.json") else None
 
 
-def _resolve(name: str | None, aliases: dict[str, str]) -> str | None:
-    if not name:
+def _dangerous(name: str | None) -> bool:
+    return bool(name) and (name in DANGEROUS_CALLS or name.startswith((SUBPROCESS_PREFIX, PIP_PREFIX))
+                           or name in ASYNCIO_PROCESS)
+
+
+class _Names:
+    """What the names of one file stand for: imports, `import *`, and rebindings of a dangerous callable.
+
+    Flow-insensitive on purpose: a name bound to os.system anywhere in the file is read as os.system
+    everywhere in it. Names built at runtime are not followed; looking them up is flagged instead (CODE004).
+    """
+
+    def __init__(self, tree: ast.AST) -> None:
+        self.aliases: dict[str, str] = {}
+        self.wildcards: list[str] = []  # modules imported with `from M import *`
+        assigns: list[ast.Assign] = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for a in node.names:
+                    # `import os.path` binds `os`; `import os.path as p` binds `p` to os.path.
+                    self.aliases[a.asname or a.name.split(".")[0]] = a.name if a.asname else a.name.split(".")[0]
+            elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                for a in node.names:
+                    if a.name == "*":
+                        self.wildcards.append(node.module)
+                    else:
+                        self.aliases[a.asname or a.name] = f"{node.module}.{a.name}"
+            elif isinstance(node, ast.Assign) and isinstance(node.value, (ast.Name, ast.Attribute, ast.Call)):
+                assigns.append(node)
+        # `run = os.system`: only a dangerous target becomes an alias, so ordinary code reads as before.
+        for node in assigns:
+            target = self.call_name(node.value)
+            if _dangerous(target):
+                for t in node.targets:
+                    if isinstance(t, ast.Name):
+                        self.aliases[t.id] = target
+
+    def resolve(self, name: str | None) -> str | None:
+        if not name:
+            return name
+        head, _, rest = name.partition(".")
+        if head in self.aliases:
+            name = self.aliases[head] + ("." + rest if rest else "")
+        elif not rest and not _dangerous(name):
+            # A bare name no import binds may come from `from M import *`.
+            name = next((f"{m}.{name}" for m in self.wildcards if _dangerous(f"{m}.{name}")), name)
+        for prefix in ("builtins.", "__builtins__."):
+            name = name.removeprefix(prefix)
         return name
-    head, _, rest = name.partition(".")
-    if head in aliases:
-        return aliases[head] + ("." + rest if rest else "")
-    return name
+
+    def _dynamic(self, call: ast.Call) -> tuple[str, str] | None:
+        """`getattr(x, "lit")` reads as `x.lit`; `import_module("lit")` / `__import__("lit")` as module `lit`."""
+        if not isinstance(call.func, (ast.Name, ast.Attribute)):
+            return None
+        fn = self.resolve(_dotted(call.func))
+        args = call.args
+        if fn == "getattr" and len(args) >= 2 and _literal(args[1]):
+            return "attr", args[1].value
+        if fn in ("importlib.import_module", "__import__") and args and _literal(args[0]) \
+                and not args[0].value.startswith("."):
+            return "module", args[0].value
+        return None
+
+    def call_name(self, node: ast.AST) -> str | None:
+        """The resolved dotted name of what `node` evaluates to, through attributes, getattr and dynamic
+        imports. A loop, not recursion. A chain on something unresolvable keeps its tail (`x().a.b` is
+        `a.b`), as before."""
+        parts: list[str] = []
+        while True:
+            if isinstance(node, ast.Attribute):
+                parts.append(node.attr)
+                node = node.value
+                continue
+            if isinstance(node, ast.Call) and (dynamic := self._dynamic(node)):
+                kind, value = dynamic
+                if kind == "module":
+                    return self.resolve(".".join([value, *reversed(parts)]))
+                parts.append(value)
+                node = node.args[0]
+                continue
+            break
+        if isinstance(node, ast.Name):
+            parts.append(node.id)
+        return self.resolve(".".join(reversed(parts)) or None)
+
+
+def _literal(node: ast.AST) -> bool:
+    return isinstance(node, ast.Constant) and isinstance(node.value, str)
 
 
 def _dotted(node: ast.AST) -> str | None:
+    """`a.b.c` for a chain of attributes. A loop, not recursion: the depth is chosen by the audited code."""
+    parts: list[str] = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
     if isinstance(node, ast.Name):
-        return node.id
-    if isinstance(node, ast.Attribute):
-        base = _dotted(node.value)
-        return f"{base}.{node.attr}" if base else node.attr
-    return None
+        parts.append(node.id)
+    return ".".join(reversed(parts)) or None
 
 
 def _public_ip(text: str) -> bool:
@@ -106,15 +220,17 @@ def _imports_own_package(call: ast.Call) -> bool:
 
 def _first_leaf(expr: ast.AST) -> ast.AST:
     """The leftmost piece of a path expression: where it is anchored (`Path('/x') / y`, f'{a}/b', a + b)."""
-    if isinstance(expr, ast.JoinedStr) and expr.values:
-        return _first_leaf(expr.values[0])
-    if isinstance(expr, ast.BinOp):
-        return _first_leaf(expr.left)
-    if isinstance(expr, ast.Call) and expr.args and (_dotted(expr.func) or "").split(".")[-1] in (
-        "Path", "PurePath", "join", "expanduser"
-    ):
-        return _first_leaf(expr.args[0])
-    return expr
+    while True:
+        if isinstance(expr, ast.JoinedStr) and expr.values:
+            expr = expr.values[0]
+        elif isinstance(expr, ast.BinOp):
+            expr = expr.left
+        elif isinstance(expr, ast.Call) and expr.args and (_dotted(expr.func) or "").split(".")[-1] in (
+            "Path", "PurePath", "join", "expanduser"
+        ):
+            expr = expr.args[0]
+        else:
+            return expr
 
 
 def _escapes_integration(expr: ast.AST, depth: int) -> bool:
@@ -162,21 +278,39 @@ def _check_fs(node: ast.Call, name: str, rel: str, depth: int) -> list[Finding]:
     return []
 
 
-def _snippet(node: ast.AST) -> str:
+def _snippet(node: ast.AST, source: str) -> str:
     """The code behind a finding, independent of layout: what lets a diff tell a changed call from a moved one."""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
-    return ast.unparse(node)
+    try:
+        return ast.unparse(node)
+    except RecursionError:
+        # `ast.unparse` recurses: deep code (a 500-term sum) defeats it. The source text, whitespace
+        # squashed, is as layout independent; a long one is shortened with a digest of the whole.
+        segment = " ".join((ast.get_source_segment(source, node) or "").split())
+        if len(segment) <= 200:
+            return segment
+        return f"{segment[:120]} ... sha256:{hashlib.sha256(segment.encode()).hexdigest()[:16]}"
+
+
+def _unparsable(exc: Exception) -> tuple[str, int | None]:
+    if isinstance(exc, SyntaxError):
+        return exc.msg, exc.lineno
+    if isinstance(exc, RecursionError):
+        return "nested too deeply to parse", None
+    return f"{exc.__class__.__name__} while parsing", None
 
 
 def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
     try:
         tree = ast.parse(source)
-    except SyntaxError as exc:
-        digest = hashlib.sha256(source.encode()).hexdigest()
-        return [Finding("CODE000", Severity.MEDIUM, f"file does not parse: {exc.msg}", rel, exc.lineno, digest)]
+    except (SyntaxError, ValueError, RecursionError, MemoryError) as exc:
+        # Python cannot compile it either, but the audit must say it did not read it.
+        why, line = _unparsable(exc)
+        digest = hashlib.sha256(source.encode(errors="surrogatepass")).hexdigest()
+        return [Finding("CODE000", Severity.MEDIUM, f"file does not parse: {why}", rel, line, digest)]
 
-    aliases = _import_aliases(tree)
+    names = _Names(tree)
     # Docstrings are prose, not network calls: leave them out of the host inventory.
     docstrings = {
         id(n.value) for n in ast.walk(tree)
@@ -190,13 +324,17 @@ def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
     for node in ast.walk(tree):
         spans.append((len(out), node))
         if isinstance(node, ast.Call):
-            name = _resolve(_dotted(node.func), aliases)
+            name = names.call_name(node.func)
             if not name:
                 continue
             out.extend(_check_fs(node, name, rel, depth))
             if name == "__import__" and _imports_own_package(node):
                 continue
-            if name in DANGEROUS_CALLS:
+            parts = name.split(".")
+            if len(parts) >= 2 and parts[-2] == "auth" and parts[-1] in MINTS:
+                out.append(Finding("CODE031", Severity.MEDIUM, f"creates a Home Assistant user or token: {name}()",
+                                   rel, node.lineno))
+            elif name in DANGEROUS_CALLS:
                 rule_id, sev = DANGEROUS_CALLS[name]
                 out.append(Finding(rule_id, sev, f"call to {name}()", rel, node.lineno))
                 has_exec = has_exec or name in ("eval", "exec")
@@ -208,14 +346,27 @@ def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
                 sev = Severity.HIGH if shell else Severity.MEDIUM
                 out.append(Finding("CODE011", sev, f"call to {name}()" + (" with shell=True" if shell else ""),
                                    rel, node.lineno))
-            elif name in ("base64.b64decode", "base64.b32decode", "base64.a85decode", "binascii.unhexlify"):
+            elif name.startswith(PIP_PREFIX):
+                out.append(Finding("CODE080", Severity.HIGH, f"call to {name}()", rel, node.lineno))
+            elif name in DECODERS:
                 has_b64_decode = True
+            elif name in RAW_SOCKETS:
+                out.append(Finding("NET020", Severity.INFO, f"opens a raw network connection: {name}()",
+                                   rel, node.lineno))
+            elif parts[-1] in SERVES_BROWSER:
+                out.append(Finding("CODE090", Severity.INFO, f"serves files or JavaScript to the browser: {name}()",
+                                   rel, node.lineno))
+            elif (name == "getattr" and len(node.args) >= 2 and not _literal(node.args[1])
+                  and names.call_name(node.args[0]) in SENSITIVE_MODULES):
+                module = names.call_name(node.args[0])
+                out.append(Finding("CODE004", Severity.MEDIUM,
+                                   f"looks up an attribute of {module} by a computed name: what runs cannot be read",
+                                   rel, node.lineno))
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
             val = node.value
-            for s in SENSITIVE_STRINGS:
-                if s in val:
-                    out.append(Finding("CODE030", Severity.HIGH,
-                                       f"references sensitive HA path/data '{s}'", rel, node.lineno))
+            for s in [s for s in SENSITIVE_STRINGS if s in val] + [c for c in [_credential(val)] if c]:
+                out.append(Finding("CODE030", Severity.HIGH,
+                                   f"references sensitive HA path/data '{s}'", rel, node.lineno))
             host_match = URL_HOST.match(val)
             if host_match and id(node) not in docstrings and _is_public_hostname(host_match.group(1)):
                 out.append(Finding("NET010", Severity.INFO, f"contacts host {host_match.group(1).lower()}",
@@ -231,7 +382,7 @@ def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
     ends = [start for start, _ in spans[1:]] + [len(out)]
     for (start, node), end in zip(spans, ends, strict=False):
         for i in range(start, end):
-            out[i] = replace(out[i], snippet=_snippet(node))
+            out[i] = replace(out[i], snippet=_snippet(node, source))
 
     if has_b64_decode and has_exec:
         out.append(Finding("CODE040", Severity.CRITICAL,
@@ -239,10 +390,36 @@ def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
     return out
 
 
+def _unreadable(py: Path, root: Path) -> str | None:
+    """Why `py` is not read, if it is not: a link must not make the audit read (or hang on) a file of this
+    machine, and the size of what is read into memory is bounded."""
+    real = py.resolve()
+    if not real.is_relative_to(root):
+        return "links outside the integration folder: not read"
+    if not real.is_file():
+        return "not a regular file: not read"
+    size = real.stat().st_size
+    if size > MAX_SOURCE_BYTES:
+        return f"too large to analyse ({size} bytes): not read"
+    return None
+
+
+def _compiled(integration_dir: Path) -> list[Finding]:
+    """Modules Python imports without a source to read: an extension module even wins over a .py of the same
+    name. Bytecode in __pycache__ is not imported without its source, and Home Assistant writes it there."""
+    return [Finding("CODE070", Severity.HIGH, "compiled module Python can import: its code cannot be read", str(p))
+            for p in sorted(integration_dir.rglob("*"))
+            if p.suffix.lower() in COMPILED_SUFFIXES and "__pycache__" not in p.relative_to(integration_dir).parts]
+
+
 def check(integration_dir: Path) -> list[Finding]:
-    out: list[Finding] = []
+    out = _compiled(integration_dir)
+    root = integration_dir.resolve()
     for py in sorted(integration_dir.rglob("*.py")):
         try:
+            if why := _unreadable(py, root):
+                out.append(Finding("CODE099", Severity.MEDIUM, why, str(py)))
+                continue
             source = py.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
             out.append(Finding("CODE099", Severity.MEDIUM, f"cannot read file: {exc}", str(py)))

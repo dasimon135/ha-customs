@@ -14,11 +14,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import health, llm, release
+from .capabilities import capabilities
 from .compare import WEB_SUFFIXES, is_binary, relative, subtract
 from .gittree import GitError, Tree, clone, materialize
 from .health import REPO_RE
 from .models import Finding, Report, Severity, ordered
 from .rules import deps
+from .rules.manifest import requirement_list
 from .scanner import find_integrations, scan
 
 REQ_NAME = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
@@ -36,7 +38,25 @@ class DiffReport(Report):
     changed_files: dict[str, list[str]] = field(default_factory=dict)
     new_hosts: list[str] = field(default_factory=list)
     release_audited: bool = False  # the new release archive was compared with its tag
+    capabilities_before: list[str] = field(default_factory=list)  # of the whole old version
+    capabilities_after: list[str] = field(default_factory=list)  # of the whole new version, its zip included
     kind: str = "diff"
+
+    @property
+    def capabilities(self) -> list[str]:
+        return self.capabilities_after
+
+    @property
+    def release_zip(self) -> bool | None:
+        if self.release_audited:
+            return True
+        # DIFF033: installs from an archive no one compared; ZIP000: the comparison failed.
+        return False if any(f.rule_id in ("DIFF033", "ZIP000") for f in self.findings) else None
+
+    @property
+    def capabilities_added(self) -> list[str]:
+        """What the new version can do that the old one could not: the change worth reading first."""
+        return sorted(set(self.capabilities_after) - set(self.capabilities_before))
 
     def to_dict(self) -> dict:
         return self.header() | {
@@ -48,6 +68,9 @@ class DiffReport(Report):
             "level": self.level,
             "new_hosts": self.new_hosts,
             "release_audited": self.release_audited,
+            "capabilities": self.capabilities,
+            "capabilities_added": self.capabilities_added,
+            "coverage": self.coverage,
             "llm": self.llm.to_dict() if self.llm else None,
             "changed_files": self.changed_files,
             "findings": [f.to_dict() for f in ordered(self.findings)],
@@ -65,9 +88,7 @@ def _manifest(integration: Path) -> dict | None:
 
 def _requirements(manifest: dict) -> dict[str, str]:
     out = {}
-    for req in manifest.get("requirements") or []:
-        if not isinstance(req, str):
-            continue
+    for req in requirement_list(manifest) or []:  # another shape is MAN002, not a list of letters
         m = REQ_NAME.match(req)
         is_bare_url = req.lstrip().lower().startswith(("git+", "http://", "https://"))
         key = req if is_bare_url or not m else re.sub(r"[-_.]+", "-", m.group(1)).lower()
@@ -152,6 +173,9 @@ def diff_trees(a: Tree, b: Tree, online: bool = False, osv_fetch: deps.Fetcher |
                                 [f for f in after if f.rule_id != "NET010"])
     # A lookup that failed on both sides is not "unchanged": the dependencies were not checked.
     added += [f for f in after if f.rule_id == "DEP000" and f not in added]
+    # A compiled module that appears is CODE070; DIFF030 is left for one that changed.
+    compiled = {f.file for f in added if f.rule_id == "CODE070"}
+    extra = [f for f in extra if not (f.rule_id == "DIFF030" and f.file in compiled)]
 
     for prefix, integration in new.items():
         if prefix not in old:
@@ -173,9 +197,14 @@ def diff_trees(a: Tree, b: Tree, online: bool = False, osv_fetch: deps.Fetcher |
             rules = ", ".join(sorted({f.rule_id for f in kept}))
             extra.append(Finding("DIFF060", sev, f"file with existing risky code was modified, review it ({rules})", path))
 
+    touched = changed["added"] + changed["modified"]
+    counted = {"python": sum(p.endswith(".py") for p in touched),
+               "javascript": sum(p.lower().endswith(WEB_SUFFIXES) for p in touched),
+               "binaries": sum(f.rule_id == "DIFF030" for f in extra), "online": online}
     return DiffReport(
-        target="", findings=added + extra, sha_a=a.sha, sha_b=b.sha, score_before=ra.score, score_after=rb.score,
+        target="", findings=added + extra, counted=counted, sha_a=a.sha, sha_b=b.sha, score_before=ra.score, score_after=rb.score,
         resolved=resolved, changed_files=changed, new_hosts=new_hosts,
+        capabilities_before=capabilities(ra.findings), capabilities_after=capabilities(rb.findings),
     )
 
 
@@ -190,16 +219,17 @@ def _nothing(dest: Path) -> Tree:
 
 
 def _release_findings(a: Tree, b: Tree, repo: str, ref_a: str | None, ref_b: str, work: Path,
-                      fetch: health.Fetcher | None, fetch_asset: release.Downloader | None) -> list[Finding] | None:
-    """What the new release archive adds beyond its tag, minus what the old one already did.
-    None when the new version does not install from an archive."""
+                      fetch: health.Fetcher | None, fetch_asset: release.Downloader | None,
+                      ) -> tuple[list[Finding], list[Finding], list[Finding]] | None:
+    """What the new release archive adds beyond its tag, minus what the old one already did; then all the
+    findings of each archive. None when the new version does not install from an archive."""
     if not release.hacs_settings(b).get("zip_release"):
         return None
     new = release.audit(b, repo, ref_b, work / "release-b", fetch, fetch_asset)
     old = release.audit(a, repo, ref_a, work / "release-a", fetch, fetch_asset) if ref_a else []
     added, _ = subtract(old, new)
     # "Not audited" is never old news.
-    return added + [f for f in new if f.rule_id == "ZIP000" and f not in added]
+    return added + [f for f in new if f.rule_id == "ZIP000" and f not in added], new, old
 
 
 def diff(
@@ -224,7 +254,7 @@ def diff(
         if Path(target).is_dir():
             repo = Path(target)
         elif REPO_RE.match(target):
-            repo = clone(target, work / "clone.git")
+            repo = clone(target, work / "clone.git", [ref for ref in (ref_a, ref_b) if ref])
             github_repo = github_repo or target
         else:
             raise GitError(f"not a directory nor OWNER/REPO: {target!r}")
@@ -236,8 +266,12 @@ def diff(
             # Against nothing, every dependency, host and directory is "new": that is a scan, not news.
             report.findings = [f for f in report.findings if f.rule_id not in CHANGE_ONLY]
         if audit_release and github_repo:
-            found = _release_findings(a, b, github_repo, ref_a, ref_b, work, github_fetch, fetch_asset)
-            if found is not None:
+            zips = _release_findings(a, b, github_repo, ref_a, ref_b, work, github_fetch, fetch_asset)
+            if zips is not None:
+                found, in_new_zip, in_old_zip = zips
+                # What runs is the archive: what only it can do counts for its version.
+                report.capabilities_after = sorted({*report.capabilities_after, *capabilities(in_new_zip)})
+                report.capabilities_before = sorted({*report.capabilities_before, *capabilities(in_old_zip)})
                 # ZIP000 on the new side means its archive was not read: keep saying so.
                 if not any(f.rule_id == "ZIP000" for f in found):
                     # The warning that the archive is not audited no longer applies.

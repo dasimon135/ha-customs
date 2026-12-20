@@ -24,7 +24,8 @@ def is_binary(path: Path, name: str) -> bool:
     if low.endswith(BINARY_SUFFIXES):
         return True
     try:
-        head = path.read_bytes()[:1024]
+        with path.open("rb") as fh:  # the head only: the file may be large
+            head = fh.read(1024)
     except OSError:
         return False
     return head.startswith(MAGIC) and b"\0" in head

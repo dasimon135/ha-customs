@@ -14,6 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ..models import Finding, Severity
+from .manifest import requirement_list
 
 OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
 PINNED = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?\s*==\s*([^\s;,]+)")
@@ -38,9 +39,11 @@ def pinned_requirements(integration_dir: Path) -> list[tuple[str, str]]:
         data = json.loads((integration_dir / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
+    if not isinstance(data, dict):
+        return []  # MAN002 reports it
     out = []
-    for req in data.get("requirements", []):
-        m = PINNED.match(req) if isinstance(req, str) else None
+    for req in requirement_list(data) or []:
+        m = PINNED.match(req)
         if m:
             out.append((m.group(1), m.group(2)))
     return out
