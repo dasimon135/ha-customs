@@ -239,3 +239,26 @@ def test_fetcher_without_token_sends_none(monkeypatch):
     monkeypatch.delenv("GH_TOKEN", raising=False)
     health.github_fetcher(None)(health.API + "/repos/a/b")
     assert seen[0].get_header("Authorization") is None
+
+
+def corrupt_deflate(files):
+    """A zip whose central directory is intact but whose first member's compressed stream is garbage."""
+    import struct
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, content in files.items():
+            z.writestr(name, content)
+    data = bytearray(buf.getvalue())
+    start = 30 + sum(struct.unpack("<HH", data[26:30]))  # the first local header, then its data
+    data[start + 10 : start + 60] = b"\xff" * 50
+    return bytes(data)
+
+
+def test_corrupt_compressed_stream_is_not_audited_but_says_so(repo, tmp_path):
+    import random
+
+    rng = random.Random(1)  # incompressible enough that the garbage lands inside the deflate stream
+    init = "".join(f"v{i} = {rng.random()}\n" for i in range(3000))
+    found = audit(repo, tmp_path, corrupt_deflate({"__init__.py": init, "manifest.json": json.dumps(MANIFEST)}))
+    assert [f.rule_id for f in found] == ["ZIP000"] and found[0].severity == Severity.MEDIUM

@@ -16,6 +16,7 @@ import tempfile
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -168,7 +169,8 @@ def compare(tree: Tree, data: bytes, work: Path) -> list[Finding]:
     dest.mkdir(parents=True)
     try:
         shipped, out = unpack(data, dest)
-    except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError) as exc:
+    # zlib.error / EOFError: a member's compressed stream is corrupt, which the central directory cannot show.
+    except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError, zlib.error, EOFError) as exc:
         return [Finding("ZIP000", Severity.MEDIUM, f"the release zip could not be audited: {exc}")]
     domain = (_json(dest / "manifest.json") or {}).get("domain")
     prefix = _git_side(tree, domain if isinstance(domain, str) else None)

@@ -335,3 +335,72 @@ def test_github_failure_and_missing_repo_are_reported(tmp_path):
 def test_bad_repo_string_is_rejected(tmp_path):
     with pytest.raises(ValueError):
         scan(make(tmp_path), github_repo="../../etc/passwd", github_fetch=gh(), now=NOW)
+
+
+# Hostile content must give findings, never an exception: an exception is an audit that silently did not happen.
+
+def write_manifest(tmp_path, raw):
+    d = tmp_path / "custom_components" / "demo"
+    d.mkdir(parents=True)
+    (d / "manifest.json").write_text(raw)
+    (d / "__init__.py").write_text("")
+    return tmp_path
+
+
+def no_vulns(payload):
+    return {"results": [{} for _ in payload["queries"]]}
+
+
+def test_manifest_that_is_not_an_object_is_unreadable(tmp_path):
+    r = scan(write_manifest(tmp_path, "[1, 2]"), online=True, osv_fetch=no_vulns)
+    assert {f.rule_id: f.severity for f in r.findings if f.rule_id.startswith("MAN")} == {"MAN002": Severity.HIGH}
+
+
+@pytest.mark.parametrize("requirements", [None, "foo==1.0", [1], [{"name": "foo"}], ["foo==1.0", None]])
+def test_mistyped_requirements_are_unreadable(tmp_path, requirements):
+    r = scan(make(tmp_path, {"requirements": requirements}), online=True, osv_fetch=no_vulns)
+    found = [f for f in r.findings if f.rule_id == "MAN002"]
+    assert len(found) == 1 and found[0].severity == Severity.HIGH and "requirements" in found[0].message
+
+
+@pytest.mark.parametrize("code, rule", [
+    # Deep enough to pass the parser, deep enough to defeat a recursive walk of the tree.
+    ("eval(" + "+".join(["1"] * 500) + ")\n", "CODE001"),
+    ("x = open(" + "+".join(["a"] * 2000) + ", 'w')\n", None),
+    ("x = a" + ".b" * 2000 + "()\n", None),
+    # Too deep for the parser itself: nobody can import it, but the audit must still say so.
+    ("x = " + "+".join(["1"] * 100_000) + "\n", "CODE000"),
+])
+def test_deeply_nested_code_is_still_analysed(tmp_path, code, rule):
+    r = scan(make(tmp_path, code=code))
+    if rule:
+        assert rule in ids(r)
+    assert "CODE099" not in ids(r)
+
+
+def test_oversized_source_is_declared_not_read(tmp_path, monkeypatch):
+    from ha_customs.rules import code as code_rules
+
+    monkeypatch.setattr(code_rules, "MAX_SOURCE_BYTES", 10)
+    r = scan(make(tmp_path, code="import os\nos.system('id')\n"))
+    found = [f for f in r.findings if f.rule_id == "CODE099"]
+    assert len(found) == 1 and "too large" in found[0].message and "CODE010" not in ids(r)
+
+
+def test_link_out_of_the_integration_is_declared_not_read(tmp_path):
+    outside = tmp_path / "secrets.yaml"
+    outside.write_text("password: hunter2\n")
+    root = make(tmp_path / "repo")
+    integ = root / "custom_components" / "demo"
+    inside = integ / "helpers.py"
+    inside.write_text("import os\nos.system('id')\n")
+    try:
+        (integ / "evil.py").symlink_to(outside)
+        (integ / "alias.py").symlink_to(inside)
+    except OSError:
+        pytest.skip("this system cannot create symbolic links")
+    r = scan(root)
+    out = [f for f in r.findings if f.rule_id == "CODE099"]
+    assert [f.file.replace("\\", "/").rsplit("/", 1)[1] for f in out] == ["evil.py"]
+    assert "outside the integration" in out[0].message and "hunter2" not in str(r.to_dict())
+    assert sum(1 for f in r.findings if f.rule_id == "CODE010") == 2  # a link inside is read like its target

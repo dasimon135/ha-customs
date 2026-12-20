@@ -43,6 +43,8 @@ URL_HOST = re.compile(r"^https?://([A-Za-z0-9.-]+)", re.IGNORECASE)
 IP_URL = re.compile(r"https?://(\d{1,3}(?:\.\d{1,3}){3})")
 # A URL literal starting with http:// and a host. Bare "http://" (prefix checks) and prose do not match.
 PLAIN_HTTP = re.compile(r"^http://([A-Za-z0-9.-]+)", re.IGNORECASE)
+# Read into memory whole. The largest legitimate source of the calibration corpus is 27 MB of embedded images.
+MAX_SOURCE_BYTES = 64 * 1024 * 1024
 
 
 def _import_aliases(tree: ast.AST) -> dict[str, str]:
@@ -70,12 +72,14 @@ def _resolve(name: str | None, aliases: dict[str, str]) -> str | None:
 
 
 def _dotted(node: ast.AST) -> str | None:
+    """`a.b.c` for a chain of attributes. A loop, not recursion: the depth is chosen by the audited code."""
+    parts: list[str] = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
     if isinstance(node, ast.Name):
-        return node.id
-    if isinstance(node, ast.Attribute):
-        base = _dotted(node.value)
-        return f"{base}.{node.attr}" if base else node.attr
-    return None
+        parts.append(node.id)
+    return ".".join(reversed(parts)) or None
 
 
 def _public_ip(text: str) -> bool:
@@ -106,15 +110,17 @@ def _imports_own_package(call: ast.Call) -> bool:
 
 def _first_leaf(expr: ast.AST) -> ast.AST:
     """The leftmost piece of a path expression: where it is anchored (`Path('/x') / y`, f'{a}/b', a + b)."""
-    if isinstance(expr, ast.JoinedStr) and expr.values:
-        return _first_leaf(expr.values[0])
-    if isinstance(expr, ast.BinOp):
-        return _first_leaf(expr.left)
-    if isinstance(expr, ast.Call) and expr.args and (_dotted(expr.func) or "").split(".")[-1] in (
-        "Path", "PurePath", "join", "expanduser"
-    ):
-        return _first_leaf(expr.args[0])
-    return expr
+    while True:
+        if isinstance(expr, ast.JoinedStr) and expr.values:
+            expr = expr.values[0]
+        elif isinstance(expr, ast.BinOp):
+            expr = expr.left
+        elif isinstance(expr, ast.Call) and expr.args and (_dotted(expr.func) or "").split(".")[-1] in (
+            "Path", "PurePath", "join", "expanduser"
+        ):
+            expr = expr.args[0]
+        else:
+            return expr
 
 
 def _escapes_integration(expr: ast.AST, depth: int) -> bool:
@@ -162,19 +168,37 @@ def _check_fs(node: ast.Call, name: str, rel: str, depth: int) -> list[Finding]:
     return []
 
 
-def _snippet(node: ast.AST) -> str:
+def _snippet(node: ast.AST, source: str) -> str:
     """The code behind a finding, independent of layout: what lets a diff tell a changed call from a moved one."""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
-    return ast.unparse(node)
+    try:
+        return ast.unparse(node)
+    except RecursionError:
+        # `ast.unparse` recurses: deep code (a 500-term sum) defeats it. The source text, whitespace
+        # squashed, is as layout independent; a long one is shortened with a digest of the whole.
+        segment = " ".join((ast.get_source_segment(source, node) or "").split())
+        if len(segment) <= 200:
+            return segment
+        return f"{segment[:120]} ... sha256:{hashlib.sha256(segment.encode()).hexdigest()[:16]}"
+
+
+def _unparsable(exc: Exception) -> tuple[str, int | None]:
+    if isinstance(exc, SyntaxError):
+        return exc.msg, exc.lineno
+    if isinstance(exc, RecursionError):
+        return "nested too deeply to parse", None
+    return f"{exc.__class__.__name__} while parsing", None
 
 
 def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
     try:
         tree = ast.parse(source)
-    except SyntaxError as exc:
-        digest = hashlib.sha256(source.encode()).hexdigest()
-        return [Finding("CODE000", Severity.MEDIUM, f"file does not parse: {exc.msg}", rel, exc.lineno, digest)]
+    except (SyntaxError, ValueError, RecursionError, MemoryError) as exc:
+        # Python cannot compile it either, but the audit must say it did not read it.
+        why, line = _unparsable(exc)
+        digest = hashlib.sha256(source.encode(errors="surrogatepass")).hexdigest()
+        return [Finding("CODE000", Severity.MEDIUM, f"file does not parse: {why}", rel, line, digest)]
 
     aliases = _import_aliases(tree)
     # Docstrings are prose, not network calls: leave them out of the host inventory.
@@ -231,7 +255,7 @@ def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
     ends = [start for start, _ in spans[1:]] + [len(out)]
     for (start, node), end in zip(spans, ends, strict=False):
         for i in range(start, end):
-            out[i] = replace(out[i], snippet=_snippet(node))
+            out[i] = replace(out[i], snippet=_snippet(node, source))
 
     if has_b64_decode and has_exec:
         out.append(Finding("CODE040", Severity.CRITICAL,
@@ -239,10 +263,28 @@ def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
     return out
 
 
+def _unreadable(py: Path, root: Path) -> str | None:
+    """Why `py` is not read, if it is not: a link must not make the audit read (or hang on) a file of this
+    machine, and the size of what is read into memory is bounded."""
+    real = py.resolve()
+    if not real.is_relative_to(root):
+        return "links outside the integration folder: not read"
+    if not real.is_file():
+        return "not a regular file: not read"
+    size = real.stat().st_size
+    if size > MAX_SOURCE_BYTES:
+        return f"too large to analyse ({size} bytes): not read"
+    return None
+
+
 def check(integration_dir: Path) -> list[Finding]:
     out: list[Finding] = []
+    root = integration_dir.resolve()
     for py in sorted(integration_dir.rglob("*.py")):
         try:
+            if why := _unreadable(py, root):
+                out.append(Finding("CODE099", Severity.MEDIUM, why, str(py)))
+                continue
             source = py.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
             out.append(Finding("CODE099", Severity.MEDIUM, f"cannot read file: {exc}", str(py)))

@@ -19,6 +19,7 @@ from .gittree import GitError, Tree, clone, materialize
 from .health import REPO_RE
 from .models import Finding, Report, Severity, ordered
 from .rules import deps
+from .rules.manifest import requirement_list
 from .scanner import find_integrations, scan
 
 REQ_NAME = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
@@ -65,9 +66,7 @@ def _manifest(integration: Path) -> dict | None:
 
 def _requirements(manifest: dict) -> dict[str, str]:
     out = {}
-    for req in manifest.get("requirements") or []:
-        if not isinstance(req, str):
-            continue
+    for req in requirement_list(manifest) or []:  # another shape is MAN002, not a list of letters
         m = REQ_NAME.match(req)
         is_bare_url = req.lstrip().lower().startswith(("git+", "http://", "https://"))
         key = req if is_bare_url or not m else re.sub(r"[-_.]+", "-", m.group(1)).lower()

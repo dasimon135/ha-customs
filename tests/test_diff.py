@@ -130,6 +130,22 @@ def test_dependency_replaced_by_a_git_url(repo):
     assert {"MAN010", "DIFF003"} <= ids(repo.diff())
 
 
+def test_requirements_that_are_not_a_list_are_reported_not_spelled_out(repo):
+    repo.release("v2", manifest={"requirements": "foo==1.0"})
+    r = repo.diff()
+    assert "MAN002" in ids(r) and not ids(r) & {"DIFF001", "DIFF002", "DIFF003"}
+    assert {f.message for f in r.findings if f.rule_id == "DIFF004"} == {"dependency removed: foo==1.0"}
+
+
+def test_a_decoy_folder_cannot_stop_the_audit(repo):
+    """HACS installs one folder; a second one with a hostile manifest and deep code must not crash the diff."""
+    deep = "x = " + "+".join(["1"] * 100_000) + "\n"
+    repo.release("v2", {"custom_components/decoy/manifest.json": "[1]", "custom_components/decoy/tool.py": deep,
+                        BASE + "__init__.py": "import os\n\ndef f():\n    os.system('ls')\n    os.system('id')\n"})
+    r = repo.diff()
+    assert {"MAN002", "CODE000", "CODE010"} <= ids(r)
+
+
 def test_export_ignore_cannot_hide_a_file(repo):
     repo.release(
         "v2",
