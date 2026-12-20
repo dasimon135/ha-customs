@@ -277,9 +277,16 @@ GitHub mention or an issue reference to the page. Checked against GitHub's own r
 | MAN011 / MAN012 | requirement with no version constraint / with a range (`>=`) | LOW / info only |
 | MAN020-022 | no codeowners, no documentation, no `iot_class` | LOW |
 | CODE000 / CODE099 | file does not parse (too deeply nested included) / not read: a link leaving the integration, not a regular file, over 64 MB | MEDIUM |
-| CODE001-003, CODE010, CODE011, CODE020 | `eval`/`exec`, `os.system`, `subprocess` (incl. `asyncio`), `pickle` | yes |
-| CODE030 | references `secrets.yaml`, `.storage/auth`, `core.config_entries` | yes |
-| CODE040 | decodes an encoded payload and `eval`/`exec`s it in the same file | yes |
+| CODE001-003 | `eval`/`exec`, `runpy`, `compile`, `__import__`, `importlib` loading a module from a file | yes |
+| CODE004 | an attribute of `os`, `subprocess`, `builtins`, `ctypes`, `importlib`... looked up by a computed name | MEDIUM |
+| CODE010, CODE011 | `os.system`/`popen`/`exec*`/`spawn*`/`posix_spawn*`, `pty.spawn`; `subprocess` (incl. `asyncio`) | yes |
+| CODE020 | `pickle` / `marshal` loads | HIGH |
+| CODE030 | references `secrets.yaml`, `.storage/auth`, `core.config_entries`, the Supervisor token, Nabu Casa's `.cloud` login | HIGH |
+| CODE031 | `hass.auth` creates a system user, a refresh token or an access token | MEDIUM |
+| CODE040 | decodes an encoded payload (base64, hex, zlib, lzma, bz2, gzip, codecs) and `eval`/`exec`s it in the same file | CRITICAL |
+| CODE060 | loads a native library through `ctypes` | MEDIUM |
+| CODE070 | compiled module Python can import: `.so`, `.pyd`, `.pyc` outside `__pycache__` | HIGH |
+| CODE080 | installs a package at runtime (`install_package`, `pip`) | HIGH |
 | CODE050 / CODE051 | writes / deletes a path provably outside the integration folder | yes |
 | NET001 / NET002 | URL with a public raw IP / plain HTTP to a public host | yes |
 | NET010 | public host named in a URL literal (the host inventory, `hosts` in the report) | info only |
@@ -292,12 +299,16 @@ GitHub mention or an issue reference to the page. Checked against GitHub's own r
 | HEALTH007 | `hacs.json` requires a Home Assistant newer than the current release | MEDIUM |
 | HEALTH000 | repository not found (MEDIUM), or the lookup failed so health is unknown (info) | |
 
-Import aliases (`import os as o`, `from subprocess import run as r`) are resolved per file.
+Names are resolved per file: import aliases (`import os as o`, `from subprocess import run as r`),
+`from os import *`, a dangerous callable bound to another name (`run = os.system`), `builtins.`,
+`getattr(os, "system")` and `importlib.import_module("os")` / `__import__("os")` with a literal name.
 
 ## Limits (read these)
 
-- No data-flow analysis. A path or URL built at runtime is not seen; `getattr`/`importlib`
-  indirection is not followed; a name re-bound after its import is still read as the import.
+- No data-flow analysis. A path, URL or name built at runtime is not seen: `getattr` and
+  `import_module` are followed only with a literal name (a computed name on a dangerous module is
+  CODE004). Resolution is not flow-sensitive: a name bound to `os.system` anywhere in a file is read
+  as `os.system` everywhere in it, and a name re-bound after its import is still read as the import.
 - Path checks only flag what is provably outside the integration (absolute, `..`, or climbing above
   the root from `__file__`). `hass.config.path()` is Home Assistant's own mechanism and is not flagged.
 - The host inventory covers URL literals only, not hosts assembled in code or fetched at runtime.
