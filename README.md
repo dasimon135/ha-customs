@@ -121,7 +121,7 @@ repository as a custom repository (category Integration) in the Marketplace (Set
 Marketplace; HACS before Home Assistant 2026.11), install it, then add **Customs** from
 Settings > Devices & services.
 
-![The Customs card: five installed integrations at or above the Repair threshold, each with its score, level, number of findings and what its code can do, then the pending updates and a rescan button. The names of third-party integrations are greyed out](https://raw.githubusercontent.com/dasimon135/ha-customs/main/docs/images/card_en.png)
+![The Customs card: four installed integrations at or above the Repair threshold, each with its score, level, number of findings and what its code can do, then the pending updates and a rescan button. The names of third-party integrations are greyed out](https://raw.githubusercontent.com/dasimon135/ha-customs/main/docs/images/card_en.png)
 
 - **Risk score**: one device per installed custom integration, with a sensor scoring its installed
   code (0 to 100, kept in the history). Rescanned at startup and once a day, without any network.

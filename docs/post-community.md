@@ -29,7 +29,7 @@ When an update is proposed, it audits only what the update changes, release zip 
 
 A dashboard card, in English and French, lists what needs a decision. Once you have read an integration, mark it reviewed: it stays quiet until its findings change. Nothing is blocked or installed on its own.
 
-On my own install, four of twenty custom integrations reach the threshold, mostly for reading files like `secrets.yaml`. That does not make them malicious, only worth reading once.
+On my own install, four of twenty-one custom integrations reach the threshold, mostly for reading files like `secrets.yaml`. That does not make them malicious, only worth reading once.
 
 **Limits:** a score is triage, not a safety certificate. JavaScript is not analysed, and no known-malicious integration was in the calibration set.
 
