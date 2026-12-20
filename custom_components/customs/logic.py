@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -108,6 +109,30 @@ def repair_placeholders(report: dict, name: str, from_version: str, to_version: 
         "details": _details(report),
         "compare_url": compare_url(repo, from_version, to_version),
     }
+
+
+def review_fingerprint(report: dict) -> str:
+    """What a review vouches for: the findings that weigh on the score, and the capabilities.
+
+    Line numbers are left out, since any edit above a finding moves it, and so are INFO findings, which
+    weigh nothing: neither should bring a reviewed integration back. A new finding, or the same one in
+    another file, does.
+    """
+    weighed = sorted(
+        [str(f.get("rule_id")), str(f.get("severity")), str(f.get("file")), str(f.get("message"))]
+        for f in report.get("findings") or [] if f.get("severity") != "INFO"
+    )
+    content = {"findings": weighed, "capabilities": sorted(str(c) for c in report.get("capabilities") or [])}
+    return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
+
+
+def review_state(report: dict, threshold: int, reviewed: str | None) -> str:
+    """reviewed: what was vouched for is what is installed; changed: it was reviewed, and moved since."""
+    if reviewed is not None and reviewed == review_fingerprint(report):
+        return "reviewed"
+    if not raises_repair(report["score"], threshold):
+        return "not_needed"
+    return "changed" if reviewed is not None else "pending"
 
 
 def is_linked_copy(folder: Path, real_root: Path) -> bool:

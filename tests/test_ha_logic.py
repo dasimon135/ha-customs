@@ -207,3 +207,43 @@ def test_scan_installed_keeps_scoring_when_one_folder_breaks_the_scanner(tmp_pat
 ])
 def test_release_repo_from_any_github_url(url, repo):
     assert logic.release_repo(url) == repo
+
+
+def _report(*findings, capabilities=(), score=15):
+    keys = ("rule_id", "severity", "file", "line", "message")
+    return {"score": score, "capabilities": list(capabilities), "findings": [dict(zip(keys, f)) for f in findings]}
+
+
+HIGH = ("CODE030", "HIGH", "a.py", 12, "references sensitive HA path/data 'secrets.yaml'")
+
+
+def test_review_fingerprint_ignores_line_numbers_and_order():
+    other = ("CODE011", "MEDIUM", "b.py", 3, "call to subprocess.run()")
+    moved = (*HIGH[:3], 40, HIGH[4])
+    assert logic.review_fingerprint(_report(HIGH, other)) == logic.review_fingerprint(_report(other, moved))
+
+
+def test_review_fingerprint_ignores_info_findings():
+    host = ("NET010", "INFO", "c.py", 1, "contacts host example.com")
+    assert logic.review_fingerprint(_report(HIGH, host)) == logic.review_fingerprint(_report(HIGH))
+
+
+def test_review_fingerprint_changes_with_a_new_finding_or_capability():
+    base = logic.review_fingerprint(_report(HIGH))
+    assert logic.review_fingerprint(_report(HIGH, HIGH)) != base
+    assert logic.review_fingerprint(_report(HIGH, ("CODE030", "HIGH", "z.py", 1, HIGH[4]))) != base
+    assert logic.review_fingerprint(_report(HIGH, capabilities=["raw_socket"])) != base
+
+
+@pytest.mark.parametrize(("score", "stored", "expected"), [
+    (14, None, "not_needed"),
+    (15, None, "pending"),
+    (15, "same", "reviewed"),
+    (3, "same", "reviewed"),
+    (15, "other", "changed"),
+    (3, "other", "not_needed"),
+])
+def test_review_state(score, stored, expected):
+    report = _report(HIGH, score=score)
+    fingerprint = {"same": logic.review_fingerprint(report), "other": "0" * 64, None: None}[stored]
+    assert logic.review_state(report, 15, fingerprint) == expected

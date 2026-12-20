@@ -1,6 +1,6 @@
 """Two sensors per installed custom integration: the risk of its code, and the risk of its pending update.
 
-Full reports stay out of the attributes, which the recorder would store: they come from customs.scan.
+Full reports stay out of the attributes, which the recorder would store: they come from customs.report.
 """
 
 from __future__ import annotations
@@ -15,10 +15,20 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from . import CustomsConfigEntry
-from .const import DOMAIN, SIGNAL_UPDATES
+from . import CustomsConfigEntry, logic
+from .const import (
+    CONF_THRESHOLD,
+    DEFAULT_THRESHOLD,
+    DOMAIN,
+    SIGNAL_REVIEWS,
+    SIGNAL_UPDATES,
+)
 from .coordinator import InstalledCoordinator
+from .reviews import Reviews
 from .updates import UpdateAuditor
+
+# What only the card reads, and only as it is now: not worth a row in the recorder at every change.
+CARD_ATTRIBUTES = frozenset({"integration", "capabilities", "update_entity", "compare_url", "capabilities_added"})
 
 
 def device_info(domain: str, manifest: dict) -> DeviceInfo:
@@ -37,6 +47,7 @@ async def async_setup_entry(
 ) -> None:
     installed = entry.runtime_data.installed
     auditor = entry.runtime_data.auditor
+    reviews = entry.runtime_data.reviews
     known: set[str] = set()
 
     @callback
@@ -46,7 +57,7 @@ async def async_setup_entry(
         if new := sorted(domains - known):
             known.update(new)
             async_add_entities(
-                entity for d in new for entity in (RiskScore(installed, d), UpdateRisk(installed, auditor, d))
+                entity for d in new for entity in (RiskScore(installed, reviews, d), UpdateRisk(installed, auditor, d))
             )
         registry = dr.async_get(hass)
         for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
@@ -62,12 +73,18 @@ class RiskScore(CoordinatorEntity[InstalledCoordinator], SensorEntity):
     _attr_has_entity_name = True
     _attr_translation_key = "risk_score"
     _attr_state_class = SensorStateClass.MEASUREMENT
+    _unrecorded_attributes = CARD_ATTRIBUTES
 
-    def __init__(self, coordinator: InstalledCoordinator, domain: str) -> None:
+    def __init__(self, coordinator: InstalledCoordinator, reviews: Reviews, domain: str) -> None:
         super().__init__(coordinator)
+        self._reviews = reviews
         self._domain = domain
         self._attr_unique_id = f"{domain}_risk_score"
         self._attr_device_info = device_info(domain, coordinator.data.manifests.get(domain, {}))
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_REVIEWS, self.async_write_ha_state))
 
     @property
     def _report(self) -> dict | None:
@@ -86,8 +103,11 @@ class RiskScore(CoordinatorEntity[InstalledCoordinator], SensorEntity):
         if not (report := self._report):
             return None
         # Whether every file that can run was read; a failed scan has no coverage, so not.
+        threshold = int(self.coordinator.config_entry.options.get(CONF_THRESHOLD, DEFAULT_THRESHOLD))
         return {"level": report["level"], "findings": len(report["findings"]),
-                "coverage_complete": bool((report.get("coverage") or {}).get("complete"))}
+                "coverage_complete": bool((report.get("coverage") or {}).get("complete")),
+                "review": logic.review_state(report, threshold, self._reviews.fingerprint(self._domain)),
+                "integration": self._domain, "capabilities": list(report.get("capabilities") or [])}
 
 
 class UpdateRisk(SensorEntity):
@@ -96,6 +116,7 @@ class UpdateRisk(SensorEntity):
     _attr_has_entity_name = True
     _attr_translation_key = "update_risk"
     _attr_should_poll = False
+    _unrecorded_attributes = CARD_ATTRIBUTES
 
     def __init__(self, installed: InstalledCoordinator, auditor: UpdateAuditor, domain: str) -> None:
         self._auditor = auditor
@@ -115,11 +136,22 @@ class UpdateRisk(SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         pending = self._auditor.pending.get(self._domain)
         if pending is None:
-            return {"status": "none"}
+            return {"status": "none", "integration": self._domain}
+        report = pending.report or {}
+        try:
+            compare = logic.compare_url(pending.repo, pending.installed, pending.latest)
+        except ValueError:
+            compare = None
         return {
             "status": pending.status,
             "from_version": pending.installed,
             "to_version": pending.latest,
             "error": pending.error,
             "reason": pending.reason,
+            # The test of the Repair: the card shows what the Repairs page shows.
+            "risky": bool(report) and logic.raises_repair(report["score"], self._auditor.threshold),
+            "integration": self._domain,
+            "update_entity": pending.entity_id,
+            "compare_url": compare,
+            "capabilities_added": list(report.get("capabilities_added") or []),
         }

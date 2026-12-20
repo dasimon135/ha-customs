@@ -27,7 +27,18 @@
   "entity": {
     "sensor": {
       "risk_score": {
-        "name": "Score de risque"
+        "name": "Score de risque",
+        "state_attributes": {
+          "review": {
+            "name": "Revue",
+            "state": {
+              "not_needed": "Inutile",
+              "pending": "À revoir",
+              "reviewed": "Revue",
+              "changed": "Modifiée depuis la revue"
+            }
+          }
+        }
       },
       "update_risk": {
         "name": "Risque de la mise à jour"
@@ -52,6 +63,36 @@
         "domain": {
           "name": "Domaine",
           "description": "Analyser seulement cette intégration."
+        }
+      }
+    },
+    "report": {
+      "name": "Rapport",
+      "description": "Renvoie les rapports de la dernière analyse, sans analyser de nouveau.",
+      "fields": {
+        "domain": {
+          "name": "Domaine",
+          "description": "Renvoyer seulement le rapport de cette intégration."
+        }
+      }
+    },
+    "mark_reviewed": {
+      "name": "Marquer comme revue",
+      "description": "Note que vous avez examiné une intégration installée. Elle ne signale plus rien tant qu'aucun constat qui pèse sur son score, ni aucune capacité, ne change.",
+      "fields": {
+        "domain": {
+          "name": "Domaine",
+          "description": "L'intégration installée que vous avez examinée."
+        }
+      }
+    },
+    "clear_review": {
+      "name": "Effacer la revue",
+      "description": "Oublie qu'une intégration installée a été examinée.",
+      "fields": {
+        "domain": {
+          "name": "Domaine",
+          "description": "L'intégration installée."
         }
       }
     }
