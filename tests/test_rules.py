@@ -404,3 +404,19 @@ def test_link_out_of_the_integration_is_declared_not_read(tmp_path):
     assert [f.file.replace("\\", "/").rsplit("/", 1)[1] for f in out] == ["evil.py"]
     assert "outside the integration" in out[0].message and "hunter2" not in str(r.to_dict())
     assert sum(1 for f in r.findings if f.rule_id == "CODE010") == 2  # a link inside is read like its target
+
+
+@pytest.mark.parametrize("name", ["helper.so", "sub/helper.cpython-313-x86_64-linux-gnu.so", "helper.pyd", "helper.pyc"])
+def test_compiled_module_python_can_import_is_high(tmp_path, name):
+    d = make(tmp_path) / "custom_components" / "demo"
+    (d / name).parent.mkdir(exist_ok=True)
+    (d / name).write_bytes(b"\x7fELF\0")
+    found = [(f.rule_id, f.severity) for f in scan(tmp_path).findings if f.rule_id == "CODE070"]
+    assert found == [("CODE070", Severity.HIGH)]
+
+
+def test_bytecode_cache_written_by_home_assistant_is_not_reported(tmp_path):
+    d = make(tmp_path) / "custom_components" / "demo"
+    (d / "__pycache__").mkdir()
+    (d / "__pycache__" / "__init__.cpython-313.pyc").write_bytes(b"\0" * 16)
+    assert "CODE070" not in ids(scan(tmp_path))

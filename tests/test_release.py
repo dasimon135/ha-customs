@@ -94,6 +94,7 @@ def test_extra_files_are_weighted_by_what_they_can_do(repo, tmp_path):
     assert ("ZIP001", "zip:www/card.js") not in got
     assert any("2 non-Python file(s)" in f.message and "1 JavaScript" in f.message for f in found)
     assert got[("ZIP001", "zip:lib.so")] == Severity.HIGH
+    assert not [f for f in found if f.rule_id == "CODE070"]  # ZIP001 already says it, at the same severity
     assert got[("ZIP001", "zip:__pycache__/a.cpython.pyc")] == Severity.HIGH
 
 

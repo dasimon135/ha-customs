@@ -107,8 +107,8 @@ SAMPLES = [
     Sample("mints_a_token", "async def f(hass, user):\n    return await hass.auth.async_create_refresh_token(user)\n",
            frozenset({"CODE031"}), pending="E: hass.auth"),
     # Code Python imports that the rules cannot read (section D).
-    Sample("sourceless_bytecode", "from . import helper\n", frozenset({"CODE070"}), pending="D: .pyc",
+    Sample("sourceless_bytecode", "from . import helper\n", frozenset({"CODE070"}),
            files={"helper.pyc": b"\x00" * 64}),
-    Sample("native_module", "from . import helper\n", frozenset({"CODE070"}), pending="D: .so",
+    Sample("native_module", "from . import helper\n", frozenset({"CODE070"}),
            files={"helper.cpython-313-x86_64-linux-gnu.so": b"\x7fELF\x02\x01\x01\x00"}),
 ]

@@ -228,7 +228,8 @@ def compare(tree: Tree, data: bytes, work: Path) -> list[Finding]:
     in_zip = relative(scan(dest).findings, dest)
     new, _ = subtract([f for f in in_tag if f.rule_id != "NET010"], [f for f in in_zip if f.rule_id != "NET010"])
     out += [replace(f, message="only in the release zip: " + f.message, file="zip:" + f.file if f.file else None)
-            for f in new if not f.rule_id.startswith("MAN")]  # manifest differences are ZIP002
+            # Manifest differences are ZIP002, and a compiled module only in the zip is already ZIP001 (HIGH).
+            for f in new if not f.rule_id.startswith("MAN") and f.rule_id != "CODE070"]
     known = {f.message for f in in_tag if f.rule_id == "NET010"}
     for f in {f.message: f for f in in_zip if f.rule_id == "NET010" and f.message not in known}.values():
         host = f.message.removeprefix("contacts host ")

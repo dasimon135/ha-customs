@@ -109,10 +109,19 @@ def test_malicious_update(repo):
         manifest={"requirements": ["foo==1.0", "totally-legit==0.1"], "codeowners": ["@someone-else"]},
     )
     r = repo.diff()
-    assert {"CODE030", "DIFF001", "DIFF010", "DIFF020", "DIFF030"} <= ids(r)
+    assert {"CODE030", "CODE070", "DIFF001", "DIFF010", "DIFF020"} <= ids(r)
+    # The added module is CODE070, Python imports it: not also DIFF030, which would count it twice.
+    assert "DIFF030" not in ids(r)
     assert r.new_hosts == ["collect.evil-example.net"]
-    assert r.level == "medium" and r.score == 15 + 5 + 1 + 1 + 5
+    assert r.score == 15 + 5 + 1 + 1 + 15
     assert BASE + "telemetry.py" in r.changed_files["added"]
+
+
+def test_changed_compiled_module_is_declared_once(repo):
+    repo.release("v2", {BASE + "helper.so": b"\x7fELF\0one"})
+    repo.release("v3", {BASE + "helper.so": b"\x7fELF\0two"})
+    r = repo.diff("v2", "v3")
+    assert [(f.rule_id, f.severity) for f in r.findings] == [("DIFF030", Severity.MEDIUM)]
 
 
 @pytest.mark.parametrize(

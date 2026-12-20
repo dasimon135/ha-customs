@@ -70,6 +70,7 @@ IP_URL = re.compile(r"https?://(\d{1,3}(?:\.\d{1,3}){3})")
 PLAIN_HTTP = re.compile(r"^http://([A-Za-z0-9.-]+)", re.IGNORECASE)
 # Read into memory whole. The largest legitimate source of the calibration corpus is 27 MB of embedded images.
 MAX_SOURCE_BYTES = 64 * 1024 * 1024
+COMPILED_SUFFIXES = (".so", ".pyd", ".pyc")
 
 
 def _dangerous(name: str | None) -> bool:
@@ -376,8 +377,16 @@ def _unreadable(py: Path, root: Path) -> str | None:
     return None
 
 
+def _compiled(integration_dir: Path) -> list[Finding]:
+    """Modules Python imports without a source to read: an extension module even wins over a .py of the same
+    name. Bytecode in __pycache__ is not imported without its source, and Home Assistant writes it there."""
+    return [Finding("CODE070", Severity.HIGH, "compiled module Python can import: its code cannot be read", str(p))
+            for p in sorted(integration_dir.rglob("*"))
+            if p.suffix.lower() in COMPILED_SUFFIXES and "__pycache__" not in p.relative_to(integration_dir).parts]
+
+
 def check(integration_dir: Path) -> list[Finding]:
-    out: list[Finding] = []
+    out = _compiled(integration_dir)
     root = integration_dir.resolve()
     for py in sorted(integration_dir.rglob("*.py")):
         try:

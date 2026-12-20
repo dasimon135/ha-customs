@@ -151,6 +151,9 @@ def diff_trees(a: Tree, b: Tree, online: bool = False, osv_fetch: deps.Fetcher |
                                 [f for f in after if f.rule_id != "NET010"])
     # A lookup that failed on both sides is not "unchanged": the dependencies were not checked.
     added += [f for f in after if f.rule_id == "DEP000" and f not in added]
+    # A compiled module that appears is CODE070; DIFF030 is left for one that changed.
+    compiled = {f.file for f in added if f.rule_id == "CODE070"}
+    extra = [f for f in extra if not (f.rule_id == "DIFF030" and f.file in compiled)]
 
     for prefix, integration in new.items():
         if prefix not in old:
