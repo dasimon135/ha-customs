@@ -70,6 +70,26 @@ def test_release_json_is_valid(tmp_path):
     assert out["kind"] == "release" and any(f["file"].startswith("zip:") for f in out["findings"] if f["file"])
 
 
+def _described(kind: str) -> set[str]:
+    keys = set(SCHEMA["properties"])
+    for branch in SCHEMA["allOf"]:
+        kinds = branch["if"]["properties"]["kind"]
+        if kind in kinds.get("enum", [kinds.get("const")]):
+            keys |= set(branch["then"]["properties"])
+    return keys
+
+
+def test_every_field_a_report_emits_is_described_in_the_schema(tmp_path):
+    repo = Repo(tmp_path / "r")
+    repo.release("v1", {BASE + "__init__.py": "X = 1\n"}, manifest={})
+    repo.release("v2", {BASE + "__init__.py": "X = 2\n"})
+    reports = {"scan": scan(integration(tmp_path / "s", {"__init__.py": THEFT})).to_dict(),
+               "diff": diff(str(repo.path), "v1", "v2").to_dict(),
+               "release": Report("o/r v1", [], kind="release").to_dict()}
+    for kind, out in reports.items():
+        assert set(out) - _described(kind) == set(), kind
+
+
 def test_order_does_not_depend_on_discovery_order():
     findings = [Finding("NET010", Severity.INFO, "contacts host a.org", "b.py", 3),
                 Finding("CODE001", Severity.HIGH, "eval", "b.py", 9),

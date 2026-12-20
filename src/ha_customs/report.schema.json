@@ -30,7 +30,8 @@
             "description": "public hosts named in URL literals, with occurrence counts",
             "additionalProperties": {"type": "integer", "minimum": 1}
           },
-          "health": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/health"}]}
+          "health": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/health"}]},
+          "capabilities": {"$ref": "#/$defs/capabilities"}
         }
       }
     },
@@ -47,13 +48,20 @@
             "type": "object",
             "additionalProperties": {"type": "array", "items": {"type": "string"}}
           },
-          "resolved": {"$ref": "#/$defs/findings"}
+          "resolved": {"$ref": "#/$defs/findings"},
+          "capabilities": {"$ref": "#/$defs/capabilities", "description": "of the whole new version, its release zip included"},
+          "capabilities_added": {"$ref": "#/$defs/capabilities", "description": "what the new version can do that the old one could not"}
         }
       }
     }
   ],
   "$defs": {
     "score": {"type": "integer", "minimum": 0, "maximum": 100},
+    "capabilities": {
+      "type": "array",
+      "description": "sorted; read from static findings, never scored. Known values: process_exec, dynamic_code, native_code, raw_socket, fs_outside, sensitive_ref, ha_credentials, runtime_install, serves_frontend. More may be added: ignore unknown ones",
+      "items": {"type": "string", "pattern": "^[a-z_]+$"}
+    },
     "findings": {
       "type": "array",
       "description": "most severe first, then by file, line and rule",

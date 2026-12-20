@@ -124,6 +124,13 @@ class Report:
         return dict(sorted(counts.items()))
 
     @property
+    def capabilities(self) -> list[str]:
+        """What the audited code can do (capabilities.py): evidence, not a verdict, never scored."""
+        from .capabilities import capabilities
+
+        return capabilities(self.findings)
+
+    @property
     def level(self) -> str:
         s = self.score
         if s >= 60:
@@ -149,6 +156,7 @@ class Report:
             "score": self.score,
             "level": self.level,
             "hosts": self.hosts,
+            "capabilities": self.capabilities,
             "health": self.health,
             "llm": self.llm.to_dict() if self.llm else None,
             "findings": [f.to_dict(self.root) for f in ordered(self.findings)],
