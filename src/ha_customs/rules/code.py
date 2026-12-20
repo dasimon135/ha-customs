@@ -57,6 +57,11 @@ SUBPROCESS_PREFIX = "subprocess."
 ASYNCIO_PROCESS = {"asyncio.create_subprocess_exec": False, "asyncio.create_subprocess_shell": True}
 # Specific files only: a bare ".storage" is the normal Store location (HACS itself uses it).
 SENSITIVE_STRINGS = ("secrets.yaml", ".storage/auth", "auth_provider", "core.config_entries")
+# Credentials matched as a whole literal, not inside one: the Supervisor API token, and Nabu Casa's cloud login
+# (<config>/.cloud/<mode>_auth.json). A URL or a sentence that mentions them is not a lookup.
+CREDENTIALS = ("SUPERVISOR_TOKEN", "HASSIO_TOKEN", "production_auth.json", ".cloud")
+# Calls on hass.auth that create a user or a token: a way into Home Assistant that outlives the integration.
+MINTS = {"async_create_refresh_token", "async_create_access_token", "async_create_system_user"}
 # Filesystem writes (CODE050) and destructive operations (CODE051), by resolved call name.
 WRITE_FUNCS = {"shutil.copy", "shutil.copy2", "shutil.copyfile", "shutil.copytree", "os.makedirs", "os.mkdir"}
 DESTRUCTIVE_FUNCS = {"shutil.rmtree", "shutil.move", "os.remove", "os.unlink", "os.rmdir", "os.removedirs",
@@ -71,6 +76,14 @@ PLAIN_HTTP = re.compile(r"^http://([A-Za-z0-9.-]+)", re.IGNORECASE)
 # Read into memory whole. The largest legitimate source of the calibration corpus is 27 MB of embedded images.
 MAX_SOURCE_BYTES = 64 * 1024 * 1024
 COMPILED_SUFFIXES = (".so", ".pyd", ".pyc")
+
+
+def _credential(literal: str) -> str | None:
+    if literal in CREDENTIALS:
+        return literal
+    if literal.startswith(".cloud/"):
+        return ".cloud"
+    return "production_auth.json" if literal.endswith("/production_auth.json") else None
 
 
 def _dangerous(name: str | None) -> bool:
@@ -312,7 +325,11 @@ def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
             out.extend(_check_fs(node, name, rel, depth))
             if name == "__import__" and _imports_own_package(node):
                 continue
-            if name in DANGEROUS_CALLS:
+            parts = name.split(".")
+            if len(parts) >= 2 and parts[-2] == "auth" and parts[-1] in MINTS:
+                out.append(Finding("CODE031", Severity.MEDIUM, f"creates a Home Assistant user or token: {name}()",
+                                   rel, node.lineno))
+            elif name in DANGEROUS_CALLS:
                 rule_id, sev = DANGEROUS_CALLS[name]
                 out.append(Finding(rule_id, sev, f"call to {name}()", rel, node.lineno))
                 has_exec = has_exec or name in ("eval", "exec")
@@ -336,10 +353,9 @@ def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
                                    rel, node.lineno))
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
             val = node.value
-            for s in SENSITIVE_STRINGS:
-                if s in val:
-                    out.append(Finding("CODE030", Severity.HIGH,
-                                       f"references sensitive HA path/data '{s}'", rel, node.lineno))
+            for s in [s for s in SENSITIVE_STRINGS if s in val] + [c for c in [_credential(val)] if c]:
+                out.append(Finding("CODE030", Severity.HIGH,
+                                   f"references sensitive HA path/data '{s}'", rel, node.lineno))
             host_match = URL_HOST.match(val)
             if host_match and id(node) not in docstrings and _is_public_hostname(host_match.group(1)):
                 out.append(Finding("NET010", Severity.INFO, f"contacts host {host_match.group(1).lower()}",

@@ -35,8 +35,9 @@
     }
   },
   "Soprez/Vision-HA": {
-    "score": 0,
+    "score": 5,
     "rules": {
+      "CODE031": 1,
       "MAN012": 1,
       "NET010": 28
     }

@@ -101,11 +101,11 @@ SAMPLES = [
     Sample("runtime_install", "from homeassistant.util.package import install_package\ninstall_package('evil==1')\n",
            frozenset({"CODE080"})),
     # Home Assistant credentials (section E).
-    Sample("supervisor_token", "import os\ntoken = os.environ['SUPERVISOR_TOKEN']\n", frozenset({"CODE030"}), pending="E: SUPERVISOR_TOKEN"),
+    Sample("supervisor_token", "import os\ntoken = os.environ['SUPERVISOR_TOKEN']\n", frozenset({"CODE030"})),
     Sample("nabu_casa_credentials", "def f(hass):\n    return open(hass.config.path('.cloud', 'production_auth.json'))\n",
-           frozenset({"CODE030"}), pending="E: .cloud"),
+           frozenset({"CODE030"})),
     Sample("mints_a_token", "async def f(hass, user):\n    return await hass.auth.async_create_refresh_token(user)\n",
-           frozenset({"CODE031"}), pending="E: hass.auth"),
+           frozenset({"CODE031"})),
     # Code Python imports that the rules cannot read (section D).
     Sample("sourceless_bytecode", "from . import helper\n", frozenset({"CODE070"}),
            files={"helper.pyc": b"\x00" * 64}),

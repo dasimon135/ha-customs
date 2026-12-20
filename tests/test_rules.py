@@ -420,3 +420,25 @@ def test_bytecode_cache_written_by_home_assistant_is_not_reported(tmp_path):
     (d / "__pycache__").mkdir()
     (d / "__pycache__" / "__init__.cpython-313.pyc").write_bytes(b"\0" * 16)
     assert "CODE070" not in ids(scan(tmp_path))
+
+
+@pytest.mark.parametrize("literal", ["HASSIO_TOKEN", ".cloud/production_auth.json", ".cloud"])
+def test_home_assistant_credentials_are_sensitive(tmp_path, literal):
+    report = scan(make(tmp_path, code=f"x = {literal!r}\n"))
+    assert [(f.rule_id, f.severity) for f in report.findings] == [("CODE030", Severity.HIGH)]
+
+
+@pytest.mark.parametrize("literal", ["https://example.com/.cloud/x", "file.cloud", "SUPERVISOR_TOKEN is missing"])
+def test_lookalikes_of_credentials_are_not_sensitive(tmp_path, literal):
+    assert "CODE030" not in ids(scan(make(tmp_path, code=f"x = {literal!r}\n")))
+
+
+@pytest.mark.parametrize("method", ["async_create_refresh_token", "async_create_access_token",
+                                    "async_create_system_user"])
+def test_minting_credentials_is_reported(tmp_path, method):
+    report = scan(make(tmp_path, code=f"async def f(self, u):\n    await self.hass.auth.{method}(u)\n"))
+    assert [(f.rule_id, f.severity) for f in report.findings] == [("CODE031", Severity.MEDIUM)]
+
+
+def test_reading_users_is_not_minting(tmp_path):
+    assert ids(scan(make(tmp_path, code="async def f(hass):\n    await hass.auth.async_get_users()\n"))) == set()
