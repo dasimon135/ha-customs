@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import re
 
+from .capabilities import DESCRIPTIONS
+from .coverage import gaps
 from .llm import clean
 from .models import Finding, Report, ordered
 
@@ -40,9 +42,13 @@ def render(report: Report) -> str:
         what = "Release zip compared with its tag. " if report.kind == "release" else ""
         lines += [f"{what}**Risk {report.score}/100 ({report.level}).**", ""]
     lines += ["A score sorts integrations for review. It is not a safety certificate.", ""]
+    lines += _coverage(report)
     lines += _findings("Findings", report.findings, report.root)
     if report.kind == "diff" and report.resolved:
         lines += _findings("No longer present", report.resolved)
+    if report.kind != "diff" and report.capabilities:
+        lines += ["## Capabilities", "", "What the code can do: evidence, not a verdict, and not scored.", ""]
+        lines += [f"- {_capability(c)}" for c in report.capabilities] + [""]
     if report.health:
         lines += ["## Project health", ""]
         lines += [f"- {key}: {text(value)}" for key, value in report.health.items()] + [""]
@@ -68,7 +74,28 @@ def _diff_summary(report: Report) -> list[str]:
         "",
         "Release zip compared with its tag: " + ("yes." if report.release_audited else "no."),
         "",
+        *([f"**New capabilities:** {', '.join(_capability(c, ' (') + ')' for c in report.capabilities_added)}.", ""]
+          if report.capabilities_added else []),
     ]
+
+
+def _capability(name: str, sep: str = ": ") -> str:
+    description = DESCRIPTIONS.get(name)
+    return f"`{name}`" + (f"{sep}{description}" if description else "")
+
+
+def _coverage(report: Report) -> list[str]:
+    cov = report.coverage
+    if cov is None:
+        return []
+    scope = " of what changed" if report.kind == "diff" else ""
+    out = [f"## Coverage{scope}", ""]
+    if cov["complete"]:
+        return [*out, "Every file that can run was read.", ""]
+    out += ["The score only speaks for what was read.", ""] + [f"- {gap}" for gap in gaps(cov)]
+    if cov["not_read"]:
+        out += ["", "Not read: " + ", ".join(code(p) for p in cov["not_read"][:20])]
+    return [*out, ""]
 
 
 def _location(f: Finding, root: str | None) -> str:

@@ -57,3 +57,20 @@ def coverage(findings: Iterable[Finding], counted: dict, root: str | None = None
         "release_zip": release_zip,
         "dependencies_checked": bool(counted["online"]) and not any(f.rule_id == "DEP000" for f in findings),
     }
+
+
+def gaps(cov: dict | None) -> list[str]:
+    """What the audit did not read, as short phrases; empty when it read everything (or when there is no
+    coverage: a report not built from files). The paths are left out: they are untrusted text."""
+    if not cov:
+        return []
+    out = []
+    if cov["not_read"]:
+        out.append(f"{len(cov['not_read'])} file(s) not read")
+    if cov["javascript"]:
+        out.append(f"{cov['javascript']} JavaScript/HTML file(s) not analysed")
+    if cov["binaries"]:
+        out.append(f"{cov['binaries']} binary or script file(s) not analysed")
+    if cov["release_zip"] is False:
+        out.append("release zip not compared with its tag")
+    return out

@@ -263,6 +263,14 @@ Every report starts with `schema_version` (an integer, `1` today), `kind` (`scan
   where that folder sits on the machine. Files from a release archive carry a `zip:` prefix.
 - `message` and `snippet` quote the audited repository: treat them as untrusted text.
 - `llm` is `null` unless `--llm` ran, and its score is never folded into the top-level `score`.
+- `capabilities` lists what the code can do (`process_exec`, `dynamic_code`, `native_code`,
+  `raw_socket`, `fs_outside`, `sensitive_ref`, `ha_credentials`, `runtime_install`,
+  `serves_frontend`), read from the findings and never scored. A diff adds `capabilities_added`:
+  what the new version can do that the old one could not, its release zip included.
+- `coverage` says what was read: `complete` is true only when every file that can run was analysed.
+  It counts the Python files read, names those that were not (`not_read`), and counts JavaScript and
+  other binaries, which are never analysed. A score only speaks for what was read. For a diff, it is
+  about the files that changed.
 
 **Markdown** is for people: a registry page, a pull request comment. Everything quoted from the
 audited repository is escaped or put in code spans, so it cannot add a link, an image, HTML, a

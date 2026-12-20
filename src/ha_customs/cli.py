@@ -7,6 +7,8 @@ import traceback
 from pathlib import Path
 
 from . import llm, llm_anthropic, markdown, release
+from .capabilities import DESCRIPTIONS
+from .coverage import gaps
 from .diff import diff
 from .gittree import GitError
 from .models import Finding, Report
@@ -96,6 +98,9 @@ def _run(argv: list[str] | None) -> int:
                   f"owner since {str(h.get('owner_created'))[:10]}, HA min {h.get('ha_min')}")
         if report.hosts:
             print("  hosts named in the code: " + ", ".join(f"{h} (x{n})" for h, n in report.hosts.items()))
+        if report.capabilities:
+            print("  capabilities: " + ", ".join(report.capabilities))
+        _print_coverage(report)
         _print_llm(report)
     if args.fail_above is not None and report.score > args.fail_above:
         return 1
@@ -120,6 +125,13 @@ def _print_findings(findings: list[Finding]) -> None:
         loc = f"{f.file}:{f.line}" if f.line else (f.file or "")
         # Messages quote the audited code: no escape sequence of its reaches the terminal.
         print(f"  [{f.severity.name:<8}] {f.rule_id} {llm.clean(f.message, 500)}  {llm.clean(loc)}")
+
+
+def _print_coverage(report: Report) -> None:
+    if found := gaps(report.coverage):
+        print("  coverage: " + "; ".join(found))
+        if report.coverage["not_read"]:
+            print("  not read: " + ", ".join(llm.clean(p) for p in report.coverage["not_read"][:20]))
 
 
 def _reviewer(args: argparse.Namespace) -> llm.Reviewer | None:
@@ -187,6 +199,9 @@ def _diff(args: argparse.Namespace) -> int:
         _print_findings(report.findings)
         if report.resolved:
             print(f"  {len(report.resolved)} finding(s) no longer present")
+        if report.capabilities_added:
+            print("  new capabilities: " + ", ".join(f"{c} ({DESCRIPTIONS[c]})" for c in report.capabilities_added))
+        _print_coverage(report)
         _print_llm(report)
     return 1 if args.fail_above is not None and report.score > args.fail_above else 0
 

@@ -143,6 +143,56 @@ def test_markdown_diff_report(tmp_path):
     assert "## No longer present (1)" in out and "CODE010" in out
 
 
+RISKY = ("import os\nfrom homeassistant.components.frontend import add_extra_js_url\n"
+         "def f(hass):\n    os.system('x')\n    add_extra_js_url(hass, '/x')\n")
+
+
+def test_gaps_say_what_was_not_read(tmp_path):
+    from ha_customs.coverage import gaps
+
+    root = integration(tmp_path, {"__init__.py": "X = 1\n", "card.js": "x", "b`d.py": "def (:\n"})
+    assert gaps(scan(root).coverage) == ["1 file(s) not read", "1 JavaScript/HTML file(s) not analysed"]
+    assert gaps(scan(integration(tmp_path / "clean", {"__init__.py": "X = 1\n"})).coverage) == []
+    assert gaps(None) == []
+
+
+def test_markdown_scan_shows_capabilities_and_coverage(tmp_path):
+    root = integration(tmp_path, {"__init__.py": RISKY, "card.js": "x", "b`d.py": "def (:\n"})
+    out = markdown.render(scan(root))
+    assert "## Capabilities" in out and "- `process_exec`: runs other programs" in out
+    assert "## Coverage" in out and "- 1 JavaScript/HTML file(s) not analysed" in out
+    assert "Not read: ``custom_components/demo/b`d.py``" in out  # audited text, in a code span
+
+
+def test_markdown_scan_read_in_full_says_so(tmp_path):
+    out = markdown.render(scan(integration(tmp_path, {"__init__.py": "X = 1\n"})))
+    assert "## Coverage" in out and "Every file that can run was read." in out and "## Capabilities" not in out
+
+
+def test_markdown_diff_leads_with_new_capabilities(tmp_path):
+    repo = Repo(tmp_path / "r")
+    repo.release("v1", {BASE + "__init__.py": "X = 1\n"}, manifest={})
+    repo.release("v2", {BASE + "__init__.py": RISKY, BASE + "www/card.js": "x"})
+    out = markdown.render(diff(str(repo.path), "v1", "v2"))
+    assert "**New capabilities:** `process_exec` (runs other programs), `serves_frontend`" in out
+    assert "- 1 JavaScript/HTML file(s) not analysed" in out
+
+
+def test_text_output_shows_capabilities_and_gaps(tmp_path, capsys):
+    root = integration(tmp_path, {"__init__.py": RISKY, "card.js": "x"})
+    main(["scan", str(root)])
+    out = capsys.readouterr().out
+    assert "  capabilities: process_exec, serves_frontend" in out
+    assert "  coverage: 1 JavaScript/HTML file(s) not analysed" in out
+    repo = Repo(tmp_path / "r")
+    repo.release("v1", {BASE + "__init__.py": "X = 1\n"}, manifest={})
+    repo.release("v2", {BASE + "__init__.py": RISKY})
+    main(["diff", str(repo.path), "v1", "v2"])
+    out = capsys.readouterr().out
+    assert "  new capabilities: process_exec (runs other programs), serves_frontend" in out
+    assert "not analysed" not in out
+
+
 def test_markdown_model_review_is_labelled(tmp_path):
     report = review(integration(tmp_path, {"__init__.py": THEFT}), Fake({"findings": [entry()]}))
     out = markdown.render(report)
