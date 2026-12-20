@@ -152,7 +152,8 @@ def test_a_decoy_folder_cannot_stop_the_audit(repo):
     repo.release("v2", {"custom_components/decoy/manifest.json": "[1]", "custom_components/decoy/tool.py": deep,
                         BASE + "__init__.py": "import os\n\ndef f():\n    os.system('ls')\n    os.system('id')\n"})
     r = repo.diff()
-    assert {"MAN002", "CODE000", "CODE010"} <= ids(r)
+    # The deep file parses or not depending on the platform's stack (see test_rules); either way the diff goes on.
+    assert {"MAN002", "CODE010"} <= ids(r)
 
 
 def test_export_ignore_cannot_hide_a_file(repo):
