@@ -459,8 +459,8 @@ def test_raw_socket_is_recorded_not_scored(tmp_path, code):
     "async def f(hass):\n    await hass.http.async_register_static_paths([])\n",
     "def f(hass):\n    hass.http.register_static_path('/x', 'p')\n",
     "from homeassistant.components.frontend import add_extra_js_url\ndef f(hass):\n    add_extra_js_url(hass, '/x')\n",
-    "from homeassistant.components import panel_custom\nasync def f(hass):\n"
-    "    await panel_custom.async_register_panel(hass, 'x', 'y')\n",
+    ("from homeassistant.components import panel_custom\nasync def f(hass):\n"
+     "    await panel_custom.async_register_panel(hass, 'x', 'y')\n"),
 ])
 def test_serving_the_browser_is_recorded_not_scored(tmp_path, code):
     report = scan(make(tmp_path, code=code))
