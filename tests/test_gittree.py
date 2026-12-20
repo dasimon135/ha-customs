@@ -81,3 +81,26 @@ def test_diff_of_a_hosted_repository_reads_only_two_commits(hosted, tmp_path, mo
     monkeypatch.setattr("ha_customs.diff.clone", lambda repo, dest, refs=(): seen.append(refs) or real(repo, dest, refs))
     report = diff("o/r", "v2", "v3")
     assert seen == [["v2", "v3"]] and [f.rule_id for f in report.findings] == ["CODE010"]
+
+
+def test_blobs_are_read_in_bounded_batches(tmp_path, monkeypatch):
+    repo = Repo(tmp_path / "big")
+    files = {BASE + "a.py": "a" * 30, BASE + "b.py": "b" * 5, BASE + "c.py": "c" * 5, BASE + "d.bin": b"\0" * 40}
+    repo.release("v1", files, manifest={})
+    batches = []
+    real = gittree.git
+
+    def spy(path, *args, data=None):
+        out = real(path, *args, data=data)
+        if args[:2] == ("cat-file", "--batch"):
+            batches.append(len(out))
+        return out
+
+    monkeypatch.setattr(gittree, "git", spy)
+    monkeypatch.setattr(gittree, "BATCH_BYTES", 12)
+    tree = materialize(repo.path, "v1", tmp_path / "t" / "repo")
+    for name, content in files.items():
+        expected = content if isinstance(content, bytes) else content.encode()
+        assert (tree.root / name).read_bytes() == expected
+    # A blob larger than a batch is read alone; small ones share one. Never the whole tree at once.
+    assert len(batches) > 2 and max(batches) < sum(len(c) for c in files.values()) + 200
