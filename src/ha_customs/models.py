@@ -107,6 +107,7 @@ class Report:
     llm: LLMResult | None = None  # model review when `--llm` was used
     kind: str = "scan"  # "scan", "diff" or "release": which layout `to_dict` produces
     root: str | None = None  # the local folder scanned; JSON paths are relative to it
+    counted: dict | None = None  # files seen, for `coverage`; None when the report is not built from files
 
     @property
     def score(self) -> int:
@@ -122,6 +123,20 @@ class Report:
                 host = f.message.removeprefix("contacts host ")
                 counts[host] = counts.get(host, 0) + 1
         return dict(sorted(counts.items()))
+
+    @property
+    def release_zip(self) -> bool | None:
+        """Whether the release archive was compared with its tag; None when there is none to compare."""
+        return None
+
+    @property
+    def coverage(self) -> dict | None:
+        """What the audit read and what it could not (coverage.py)."""
+        if self.counted is None:
+            return None
+        from .coverage import coverage
+
+        return coverage(self.findings, self.counted, self.root, self.release_zip)
 
     @property
     def capabilities(self) -> list[str]:
@@ -157,6 +172,7 @@ class Report:
             "level": self.level,
             "hosts": self.hosts,
             "capabilities": self.capabilities,
+            "coverage": self.coverage,
             "health": self.health,
             "llm": self.llm.to_dict() if self.llm else None,
             "findings": [f.to_dict(self.root) for f in ordered(self.findings)],

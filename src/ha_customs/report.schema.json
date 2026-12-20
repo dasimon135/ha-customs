@@ -31,7 +31,8 @@
             "additionalProperties": {"type": "integer", "minimum": 1}
           },
           "health": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/health"}]},
-          "capabilities": {"$ref": "#/$defs/capabilities"}
+          "capabilities": {"$ref": "#/$defs/capabilities"},
+          "coverage": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/coverage"}], "description": "null when the report is not built from files (release)"}
         }
       }
     },
@@ -50,13 +51,28 @@
           },
           "resolved": {"$ref": "#/$defs/findings"},
           "capabilities": {"$ref": "#/$defs/capabilities", "description": "of the whole new version, its release zip included"},
-          "capabilities_added": {"$ref": "#/$defs/capabilities", "description": "what the new version can do that the old one could not"}
+          "capabilities_added": {"$ref": "#/$defs/capabilities", "description": "what the new version can do that the old one could not"},
+          "coverage": {"$ref": "#/$defs/coverage", "description": "about the files that changed"}
         }
       }
     }
   ],
   "$defs": {
     "score": {"type": "integer", "minimum": 0, "maximum": 100},
+    "coverage": {
+      "type": "object",
+      "description": "what the audit read and what it could not: a low score only speaks for what was read",
+      "required": ["complete", "python_read", "not_read", "javascript", "binaries", "release_zip", "dependencies_checked"],
+      "properties": {
+        "complete": {"type": "boolean", "description": "every file that can run was read: nothing in not_read, no JavaScript, no binary, and the release zip compared when there is one"},
+        "python_read": {"type": "integer", "minimum": 0},
+        "not_read": {"type": "array", "items": {"type": "string"}, "description": "files that did not parse, could not be read, or are compiled modules (untrusted text)"},
+        "javascript": {"type": "integer", "minimum": 0, "description": "JavaScript/HTML files: they run in the browser and are never analysed"},
+        "binaries": {"type": "integer", "minimum": 0, "description": "other binaries, scripts and archives, not analysed"},
+        "release_zip": {"type": ["boolean", "null"], "description": "whether the release zip was compared with its tag; null when the integration does not install from one"},
+        "dependencies_checked": {"type": "boolean", "description": "the OSV lookup ran and answered"}
+      }
+    },
     "capabilities": {
       "type": "array",
       "description": "sorted; read from static findings, never scored. Known values: process_exec, dynamic_code, native_code, raw_socket, fs_outside, sensitive_ref, ha_credentials, runtime_install, serves_frontend. More may be added: ignore unknown ones",

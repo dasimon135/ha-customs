@@ -4,6 +4,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import health
+from .coverage import count_files
 from .models import Report
 from .rules import ALL_RULES, deps
 
@@ -27,7 +28,10 @@ def scan(
     root = Path(path)
     report = Report(target=str(root), root=str(root))
     integrations = find_integrations(root) if root.is_dir() else []
+    report.counted = {"python": 0, "javascript": 0, "binaries": 0, "online": online}
     for integ in integrations:
+        for kind, n in count_files(integ).items():
+            report.counted[kind] += n
         for rule in ALL_RULES:
             report.findings.extend(rule(integ))
         if online:

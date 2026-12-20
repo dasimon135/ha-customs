@@ -47,6 +47,13 @@ class DiffReport(Report):
         return self.capabilities_after
 
     @property
+    def release_zip(self) -> bool | None:
+        if self.release_audited:
+            return True
+        # DIFF033: installs from an archive no one compared; ZIP000: the comparison failed.
+        return False if any(f.rule_id in ("DIFF033", "ZIP000") for f in self.findings) else None
+
+    @property
     def capabilities_added(self) -> list[str]:
         """What the new version can do that the old one could not: the change worth reading first."""
         return sorted(set(self.capabilities_after) - set(self.capabilities_before))
@@ -63,6 +70,7 @@ class DiffReport(Report):
             "release_audited": self.release_audited,
             "capabilities": self.capabilities,
             "capabilities_added": self.capabilities_added,
+            "coverage": self.coverage,
             "llm": self.llm.to_dict() if self.llm else None,
             "changed_files": self.changed_files,
             "findings": [f.to_dict() for f in ordered(self.findings)],
@@ -189,8 +197,12 @@ def diff_trees(a: Tree, b: Tree, online: bool = False, osv_fetch: deps.Fetcher |
             rules = ", ".join(sorted({f.rule_id for f in kept}))
             extra.append(Finding("DIFF060", sev, f"file with existing risky code was modified, review it ({rules})", path))
 
+    touched = changed["added"] + changed["modified"]
+    counted = {"python": sum(p.endswith(".py") for p in touched),
+               "javascript": sum(p.lower().endswith(WEB_SUFFIXES) for p in touched),
+               "binaries": sum(f.rule_id == "DIFF030" for f in extra), "online": online}
     return DiffReport(
-        target="", findings=added + extra, sha_a=a.sha, sha_b=b.sha, score_before=ra.score, score_after=rb.score,
+        target="", findings=added + extra, counted=counted, sha_a=a.sha, sha_b=b.sha, score_before=ra.score, score_after=rb.score,
         resolved=resolved, changed_files=changed, new_hosts=new_hosts,
         capabilities_before=capabilities(ra.findings), capabilities_after=capabilities(rb.findings),
     )
