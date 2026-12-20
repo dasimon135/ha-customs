@@ -60,9 +60,9 @@ def hacs_settings(tree: Tree) -> dict:
     return _json(tree.root / "hacs.json") or {}
 
 
-def unpack(data: bytes, dest: Path) -> tuple[dict[str, bytes], list[Finding]]:
-    """Return {path: content} for every auditable file, writing them under `dest`."""
-    files: dict[str, bytes] = {}
+def unpack(data: bytes, dest: Path) -> tuple[dict[str, str], list[Finding]]:
+    """Write every auditable file under `dest`; return {path: sha256}. Contents stay on disk, not in memory."""
+    files: dict[str, str] = {}
     problems: list[Finding] = []
 
     def refuse(name: str, why: str) -> None:
@@ -101,7 +101,7 @@ def unpack(data: bytes, dest: Path) -> tuple[dict[str, bytes], list[Finding]]:
             except (OSError, UnicodeError):
                 refuse(name, "a file that could not be extracted")
                 continue
-            files[name] = blob
+            files[name] = hashlib.sha256(blob).hexdigest()
     return files, problems
 
 
@@ -183,8 +183,7 @@ def compare(tree: Tree, data: bytes, work: Path) -> list[Finding]:
     # (a built frontend is hundreds of them).
     quiet: dict[str, list[tuple[str, str, Severity]]] = {"ZIP001": [], "ZIP002": []}
 
-    for name, blob in sorted(shipped.items()):
-        digest = hashlib.sha256(blob).hexdigest()
+    for name, digest in sorted(shipped.items()):
         if name not in tagged:
             sev = _severity(name, dest / name)
             if sev <= Severity.LOW:
@@ -200,7 +199,7 @@ def compare(tree: Tree, data: bytes, work: Path) -> list[Finding]:
                 out.append(found)
             continue
         try:
-            same = _text(original.read_bytes()) == _text(blob)
+            same = _text(original.read_bytes()) == _text((dest / name).read_bytes())
         except OSError:
             continue  # the tag side was unauditable and is reported as such
         if not same and name.lower().endswith(".json"):

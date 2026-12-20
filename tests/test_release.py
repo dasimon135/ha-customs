@@ -263,3 +263,12 @@ def test_corrupt_compressed_stream_is_not_audited_but_says_so(repo, tmp_path):
     init = "".join(f"v{i} = {rng.random()}\n" for i in range(3000))
     found = audit(repo, tmp_path, corrupt_deflate({"__init__.py": init, "manifest.json": json.dumps(MANIFEST)}))
     assert [f.rule_id for f in found] == ["ZIP000"] and found[0].severity == Severity.MEDIUM
+
+
+def test_unpack_keeps_fingerprints_not_contents(tmp_path):
+    import hashlib
+
+    shipped, problems = release.unpack(make_zip({"a.py": "x = 1\n", "www/c.js": b"\0" * 1000}), tmp_path)
+    # The content is on disk; memory holds one digest per file, whatever the archive weighs.
+    assert shipped == {"a.py": hashlib.sha256(b"x = 1\n").hexdigest(), "www/c.js": hashlib.sha256(b"\0" * 1000).hexdigest()}
+    assert (tmp_path / "www" / "c.js").read_bytes() == b"\0" * 1000 and problems == []
