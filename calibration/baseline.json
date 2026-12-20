@@ -2,6 +2,7 @@
   "AlexandrErohin/home-assistant-flightradar24": {
     "score": 0,
     "rules": {
+      "CODE090": 1,
       "MAN012": 1,
       "NET010": 1
     }
@@ -9,7 +10,8 @@
   "Derinbay-Labs/ha-blink-live": {
     "score": 0,
     "rules": {
-      "MAN012": 1
+      "MAN012": 1,
+      "NET020": 2
     }
   },
   "HarleyGaniere/cozy-control": {
@@ -18,7 +20,9 @@
   },
   "HerrHaseGermany/HA-Wallpanel": {
     "score": 0,
-    "rules": {}
+    "rules": {
+      "CODE090": 2
+    }
   },
   "KartoffelToby/better_thermostat": {
     "score": 0,
@@ -38,6 +42,7 @@
     "score": 5,
     "rules": {
       "CODE031": 1,
+      "CODE090": 2,
       "MAN012": 1,
       "NET010": 28
     }
@@ -45,8 +50,10 @@
   "Tasshack/dreame-vacuum": {
     "score": 5,
     "rules": {
+      "CODE090": 1,
       "MAN011": 5,
-      "NET010": 14
+      "NET010": 14,
+      "NET020": 1
     }
   },
   "WeAreSmart-home/wesmart-garbage": {
@@ -56,12 +63,14 @@
   "acosta290/fluvy": {
     "score": 0,
     "rules": {
+      "CODE090": 3,
       "NET010": 1
     }
   },
   "alfre/home-assistant-euskotren": {
     "score": 0,
     "rules": {
+      "CODE090": 2,
       "NET010": 1
     }
   },
@@ -87,12 +96,15 @@
   "dasimon135/daikin_madoka": {
     "score": 0,
     "rules": {
+      "CODE090": 2,
       "NET010": 1
     }
   },
   "dasimon135/ha-bluesight": {
     "score": 0,
-    "rules": {}
+    "rules": {
+      "CODE090": 1
+    }
   },
   "dasimon135/ha-bluetooth-mesh": {
     "score": 0,
@@ -100,27 +112,35 @@
   },
   "dasimon135/ha-dooya": {
     "score": 0,
-    "rules": {}
+    "rules": {
+      "CODE090": 2
+    }
   },
   "dasimon135/ha-edifice": {
     "score": 0,
     "rules": {
+      "CODE090": 2,
       "NET010": 1
     }
   },
   "dasimon135/ha-rf-fan": {
     "score": 0,
-    "rules": {}
+    "rules": {
+      "CODE090": 2
+    }
   },
   "dortizesquivel/dreame-vacuum-3d": {
     "score": 0,
     "rules": {
+      "CODE090": 2,
       "NET010": 2
     }
   },
   "gcarstoiu/gexis-player-homeassistant": {
     "score": 0,
-    "rules": {}
+    "rules": {
+      "CODE090": 2
+    }
   },
   "hasscc/hass-edge-tts": {
     "score": 0,
@@ -151,6 +171,7 @@
     "score": 10,
     "rules": {
       "CODE011": 2,
+      "CODE090": 1,
       "MAN012": 1
     }
   },
@@ -163,12 +184,14 @@
   "pippyn/Home-Assistant-Sensor-Afvalbeheer": {
     "score": 0,
     "rules": {
+      "CODE090": 3,
       "NET010": 58
     }
   },
   "snazzybean/roommind": {
     "score": 0,
     "rules": {
+      "CODE090": 3,
       "NET010": 1
     }
   },
@@ -202,6 +225,7 @@
   "zoic21/ha-imagelab": {
     "score": 0,
     "rules": {
+      "CODE090": 2,
       "MAN012": 1,
       "NET010": 1
     }

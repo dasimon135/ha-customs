@@ -442,3 +442,26 @@ def test_minting_credentials_is_reported(tmp_path, method):
 
 def test_reading_users_is_not_minting(tmp_path):
     assert ids(scan(make(tmp_path, code="async def f(hass):\n    await hass.auth.async_get_users()\n"))) == set()
+
+
+@pytest.mark.parametrize("code", [
+    "import socket\ns = socket.socket()\n",
+    "import socket\ns = socket.create_connection(('h', 1))\n",
+    "import asyncio\nasync def f():\n    await asyncio.open_connection('h', 1)\n",
+])
+def test_raw_socket_is_recorded_not_scored(tmp_path, code):
+    report = scan(make(tmp_path, code=code))
+    assert [(f.rule_id, f.severity) for f in report.findings] == [("NET020", Severity.INFO)]
+    assert report.score == 0
+
+
+@pytest.mark.parametrize("code", [
+    "async def f(hass):\n    await hass.http.async_register_static_paths([])\n",
+    "def f(hass):\n    hass.http.register_static_path('/x', 'p')\n",
+    "from homeassistant.components.frontend import add_extra_js_url\ndef f(hass):\n    add_extra_js_url(hass, '/x')\n",
+    "from homeassistant.components import panel_custom\nasync def f(hass):\n"
+    "    await panel_custom.async_register_panel(hass, 'x', 'y')\n",
+])
+def test_serving_the_browser_is_recorded_not_scored(tmp_path, code):
+    report = scan(make(tmp_path, code=code))
+    assert [(f.rule_id, f.severity) for f in report.findings] == [("CODE090", Severity.INFO)]

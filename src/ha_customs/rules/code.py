@@ -60,6 +60,11 @@ SENSITIVE_STRINGS = ("secrets.yaml", ".storage/auth", "auth_provider", "core.con
 # Credentials matched as a whole literal, not inside one: the Supervisor API token, and Nabu Casa's cloud login
 # (<config>/.cloud/<mode>_auth.json). A URL or a sentence that mentions them is not a lookup.
 CREDENTIALS = ("SUPERVISOR_TOKEN", "HASSIO_TOKEN", "production_auth.json", ".cloud")
+# Recorded (INFO), not scored: evidence of what an integration can do, common in legitimate ones.
+RAW_SOCKETS = {"socket.socket", "socket.create_connection", "socket.create_server", "asyncio.open_connection",
+               "asyncio.start_server"}
+# By method name: files or JavaScript served to the browser, which runs them with the user's session.
+SERVES_BROWSER = {"async_register_static_paths", "register_static_path", "add_extra_js_url", "async_register_panel"}
 # Calls on hass.auth that create a user or a token: a way into Home Assistant that outlives the integration.
 MINTS = {"async_create_refresh_token", "async_create_access_token", "async_create_system_user"}
 # Filesystem writes (CODE050) and destructive operations (CODE051), by resolved call name.
@@ -345,6 +350,12 @@ def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
                 out.append(Finding("CODE080", Severity.HIGH, f"call to {name}()", rel, node.lineno))
             elif name in DECODERS:
                 has_b64_decode = True
+            elif name in RAW_SOCKETS:
+                out.append(Finding("NET020", Severity.INFO, f"opens a raw network connection: {name}()",
+                                   rel, node.lineno))
+            elif parts[-1] in SERVES_BROWSER:
+                out.append(Finding("CODE090", Severity.INFO, f"serves files or JavaScript to the browser: {name}()",
+                                   rel, node.lineno))
             elif (name == "getattr" and len(node.args) >= 2 and not _literal(node.args[1])
                   and names.call_name(node.args[0]) in SENSITIVE_MODULES):
                 module = names.call_name(node.args[0])

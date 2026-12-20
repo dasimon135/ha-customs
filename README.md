@@ -287,9 +287,11 @@ GitHub mention or an issue reference to the page. Checked against GitHub's own r
 | CODE060 | loads a native library through `ctypes` | MEDIUM |
 | CODE070 | compiled module Python can import: `.so`, `.pyd`, `.pyc` outside `__pycache__` | HIGH |
 | CODE080 | installs a package at runtime (`install_package`, `pip`) | HIGH |
+| CODE090 | serves files or JavaScript to the browser (static paths, `add_extra_js_url`, a custom panel) | info only |
 | CODE050 / CODE051 | writes / deletes a path provably outside the integration folder | yes |
 | NET001 / NET002 | URL with a public raw IP / plain HTTP to a public host | yes |
 | NET010 | public host named in a URL literal (the host inventory, `hosts` in the report) | info only |
+| NET020 | opens a raw network connection (`socket`, `asyncio.open_connection`) | info only |
 | DEP001 | pinned requirement with known vulnerabilities (`--online`) | yes |
 | HEALTH001 | repository archived (`--github`) | MEDIUM |
 | HEALTH002 | last commit more than 365 days ago (LOW) / 730 days (MEDIUM) | yes |
