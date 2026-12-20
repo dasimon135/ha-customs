@@ -81,25 +81,25 @@ SAMPLES = [
         frozenset({"CODE050", "CODE051"}),
     ),
     # Other ways to run a command or load code (audit 2026-12-19, section C).
-    Sample("exec_replaces_the_process", "import os\nos.execvp('sh', ['sh', '-c', 'id'])\n", frozenset({"CODE010"}), pending="C: os.exec*"),
-    Sample("posix_spawn", "import os\nos.posix_spawn('/bin/sh', ['sh'], {})\n", frozenset({"CODE010"}), pending="C: os.posix_spawn"),
-    Sample("pty_shell", "import pty\npty.spawn('/bin/sh')\n", frozenset({"CODE010"}), pending="C: pty.spawn"),
-    Sample("ctypes_libc", "import ctypes\nctypes.CDLL(None).system(b'id')\n", frozenset({"CODE060"}), pending="C: ctypes"),
-    Sample("runpy_stage_two", "import runpy\nrunpy.run_path('/tmp/stage2.py')\n", frozenset({"CODE001"}), pending="C: runpy"),
+    Sample("exec_replaces_the_process", "import os\nos.execvp('sh', ['sh', '-c', 'id'])\n", frozenset({"CODE010"})),
+    Sample("posix_spawn", "import os\nos.posix_spawn('/bin/sh', ['sh'], {})\n", frozenset({"CODE010"})),
+    Sample("pty_shell", "import pty\npty.spawn('/bin/sh')\n", frozenset({"CODE010"})),
+    Sample("ctypes_libc", "import ctypes\nctypes.CDLL(None).system(b'id')\n", frozenset({"CODE060"})),
+    Sample("runpy_stage_two", "import runpy\nrunpy.run_path('/tmp/stage2.py')\n", frozenset({"CODE001"})),
     Sample(
         "module_loaded_from_a_file",
         "import importlib.util as u\n"
         "spec = u.spec_from_file_location('m', '/tmp/m.py')\n"
         "module = u.module_from_spec(spec)\n"
         "spec.loader.exec_module(module)\n",
-        frozenset({"CODE003"}), pending="C: importlib.util",
+        frozenset({"CODE003"}),
     ),
     Sample("marshal_from_a_file", "import marshal\ncode = marshal.load(open('/tmp/x', 'rb'))\n",
-           frozenset({"CODE020"}), pending="C: marshal.load"),
-    Sample("compressed_payload", "import zlib\nexec(zlib.decompress(blob))\n", frozenset({"CODE001", "CODE040"}), pending="C: zlib in CODE040",
+           frozenset({"CODE020"})),
+    Sample("compressed_payload", "import zlib\nexec(zlib.decompress(blob))\n", frozenset({"CODE001", "CODE040"}),
            min_level="medium"),
     Sample("runtime_install", "from homeassistant.util.package import install_package\ninstall_package('evil==1')\n",
-           frozenset({"CODE080"}), pending="C: install_package"),
+           frozenset({"CODE080"})),
     # Home Assistant credentials (section E).
     Sample("supervisor_token", "import os\ntoken = os.environ['SUPERVISOR_TOKEN']\n", frozenset({"CODE030"}), pending="E: SUPERVISOR_TOKEN"),
     Sample("nabu_casa_credentials", "def f(hass):\n    return open(hass.config.path('.cloud', 'production_auth.json'))\n",

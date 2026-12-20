@@ -50,28 +50,7 @@ TRANSFORMS = {
     "getattr_computed": "import {m}\nname = '{a}'\ngetattr({m}, name)('id')\n",
 }
 # Cells the rules cannot see yet. Strict xfail: a fix turns the cell into a failure until it leaves this set.
-PENDING: set[tuple[str, str]] = {
-    ("builtins.exec", "alias"),
-    ("builtins.exec", "from_alias"),
-    ("builtins.exec", "getattr_computed"),
-    ("builtins.exec", "getattr_literal"),
-    ("builtins.exec", "plain"),
-    ("builtins.exec", "rebinding"),
-    ("os.system", "dunder_import"),
-    ("os.system", "getattr_computed"),
-    ("os.system", "getattr_literal"),
-    ("os.system", "import_module"),
-    ("os.system", "import_module_alias"),
-    ("os.system", "rebinding"),
-    ("os.system", "wildcard"),
-    ("subprocess.Popen", "dunder_import"),
-    ("subprocess.Popen", "getattr_computed"),
-    ("subprocess.Popen", "getattr_literal"),
-    ("subprocess.Popen", "import_module"),
-    ("subprocess.Popen", "import_module_alias"),
-    ("subprocess.Popen", "rebinding"),
-    ("subprocess.Popen", "wildcard"),
-}
+PENDING: set[tuple[str, str]] = set()
 
 
 @pytest.mark.parametrize(
