@@ -228,7 +228,7 @@ class UpdateAuditor:
                 severity=ir.IssueSeverity(logic.issue_severity(p.report["level"])),
                 learn_more_url=p.release_url,
                 translation_key="risky_update",
-                translation_placeholders=logic.repair_placeholders(p.report, str(name), p.installed, p.latest),
+                translation_placeholders=logic.repair_placeholders(p.report, str(name), p.installed, p.latest, p.repo),
             )
         else:
             ir.async_delete_issue(self.hass, DOMAIN, issue_id(domain))

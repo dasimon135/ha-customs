@@ -6,8 +6,10 @@ import json
 import logging
 import re
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
+from ha_customs.capabilities import DESCRIPTIONS
+from ha_customs.coverage import gaps
 from ha_customs.diff import diff
 from ha_customs.health import github_fetcher
 from ha_customs.markdown import code, text
@@ -63,7 +65,30 @@ def _where(finding: dict) -> str:
     return ", " + code(f"{finding['file']}:{line}" if line else finding["file"])
 
 
-def repair_placeholders(report: dict, name: str, from_version: str, to_version: str) -> dict[str, str]:
+def compare_url(repo: str, from_version: str, to_version: str) -> str:
+    """GitHub's page of every change between two versions: what a reader of the Repair can check next."""
+    if not re.fullmatch(f"{_NAME}/{_NAME}", repo):
+        raise ValueError(f"not OWNER/REPO: {repo!r}")
+    return f"https://github.com/{repo}/compare/{quote(from_version, safe='')}...{quote(to_version, safe='')}"
+
+
+def _capability(name: object) -> str:
+    known = DESCRIPTIONS.get(name) if isinstance(name, str) else None
+    return f"{code(name)} ({known})" if known else text(name, 40)
+
+
+def _details(report: dict) -> str:
+    """What the update can newly do, and what the audit did not read. Empty for a report without these fields
+    (cached by an older library) and when there is nothing to say. Each part ends with a blank line."""
+    out = ""
+    if added := report.get("capabilities_added"):
+        out += "New capabilities: " + ", ".join(_capability(c) for c in added[:9]) + ".\n\n"
+    if found := gaps(report.get("coverage")):
+        out += "Coverage: " + "; ".join(found) + ".\n\n"
+    return out
+
+
+def repair_placeholders(report: dict, name: str, from_version: str, to_version: str, repo: str) -> dict[str, str]:
     """Repairs render Markdown and every finding comes from the audited code: all of it goes through text()."""
     lines = [
         f"- {text(f['severity'])} {text(f['rule_id'])}: {text(f['message'])}{_where(f)}" for f in report["findings"][:3]
@@ -74,6 +99,8 @@ def repair_placeholders(report: dict, name: str, from_version: str, to_version: 
         "to_version": text(to_version, 80),
         "score": str(report["score"]),
         "findings": "\n".join(lines),
+        "details": _details(report),
+        "compare_url": compare_url(repo, from_version, to_version),
     }
 
 

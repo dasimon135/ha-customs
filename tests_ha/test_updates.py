@@ -20,6 +20,17 @@ async def test_risky_update_raises_a_repair(hass, audit, git):
     assert found is not None and found.learn_more_url == URL
     assert found.severity is ir.IssueSeverity.WARNING
     assert found.translation_placeholders["score"] == "15"
+    assert found.translation_placeholders["compare_url"] == "https://github.com/owner/repo/compare/v1...v2"
+    assert found.translation_placeholders["details"] == ""
+
+
+async def test_repair_names_new_capabilities_and_what_was_not_read(hass, audit, git):
+    audit.return_value = report(15) | {"capabilities_added": ["native_code"], "coverage": {
+        "complete": False, "python_read": 1, "not_read": [], "javascript": 1, "binaries": 0, "release_zip": None,
+        "dependencies_checked": False}}
+    await started(hass)
+    details = issue(hass).translation_placeholders["details"]
+    assert "`native_code` (loads native or compiled code)" in details and "1 JavaScript/HTML file(s)" in details
 
 
 async def test_update_below_threshold_raises_nothing(hass, audit, git):

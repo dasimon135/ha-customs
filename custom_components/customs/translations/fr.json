@@ -37,7 +37,7 @@
   "issues": {
     "risky_update": {
       "title": "Mise à jour risquée pour {name}",
-      "description": "Mettre à jour {name} de {from_version} vers {to_version} donne un score de risque de {score}/100.\n\n{findings}\n\nUn score aide à trier, il ne certifie rien. Lisez les notes de version avant de mettre à jour."
+      "description": "Mettre à jour {name} de {from_version} vers {to_version} donne un score de risque de {score}/100.\n\n{findings}\n\n{details}[Comparer {from_version} et {to_version} sur GitHub]({compare_url}). Un score aide à trier, il ne certifie rien. Lisez les notes de version avant de mettre à jour."
     },
     "git_missing": {
       "title": "Customs ne peut pas auditer les mises à jour",

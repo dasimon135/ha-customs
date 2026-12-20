@@ -37,7 +37,7 @@
   "issues": {
     "risky_update": {
       "title": "Risky update for {name}",
-      "description": "Updating {name} from {from_version} to {to_version} brings a risk score of {score}/100.\n\n{findings}\n\nA score sorts, it does not certify. Read the release notes before you update."
+      "description": "Updating {name} from {from_version} to {to_version} brings a risk score of {score}/100.\n\n{findings}\n\n{details}[Compare {from_version} and {to_version} on GitHub]({compare_url}). A score sorts, it does not certify. Read the release notes before you update."
     },
     "git_missing": {
       "title": "Customs cannot audit updates",
