@@ -9,11 +9,11 @@ risk score with the evidence behind it.
 
 ## Status
 
-Early (v0.2). Implemented: manifest checks, AST-based code checks with import-alias resolution,
+Early (v0.3). Implemented: manifest checks, AST-based code checks with import-alias resolution,
 writes outside the integration folder, network host inventory, optional OSV dependency lookup,
 optional GitHub project-health signals, **diff between two versions**, **release zip against its tag**,
 **optional LLM review** (off by default), scoring, CLI, **versioned JSON and Markdown reports**, **a GitHub Action that audits each release**,
-**a Home Assistant integration**.
+**a Home Assistant integration** with reviews and a dashboard card.
 
 ## Usage
 
@@ -121,6 +121,8 @@ repository as a custom repository (category Integration) in the Marketplace (Set
 Marketplace; HACS before Home Assistant 2026.11), install it, then add **Customs** from
 Settings > Devices & services.
 
+![The Customs card: five installed integrations at or above the Repair threshold, each with its score, level, number of findings and what its code can do, then the pending updates and a rescan button. The names of third-party integrations are greyed out](https://raw.githubusercontent.com/dasimon135/ha-customs/main/docs/images/card_en.png)
+
 - **Risk score**: one device per installed custom integration, with a sensor scoring its installed
   code (0 to 100, kept in the history). Rescanned at startup and once a day, without any network.
   Its `coverage_complete` attribute is false when part of the code was not read (JavaScript,
@@ -146,7 +148,7 @@ Settings > Devices & services.
   that changes, `review` reads `changed`. `customs.clear_review` forgets a review.
 - **Card**: the integration ships a dashboard card, `custom:customs-card`, registered as a dashboard
   resource for you (add it from the card picker, or as `type: custom:customs-card`; `title` is
-  optional). In English or French, after Home Assistant's language. It shows what needs a decision:
+  optional). In English or French, after each viewer's profile language. It shows what needs a decision:
   each update above the threshold, with the capabilities it adds and buttons to compare it on GitHub,
   skip it (`update.skip`) or install it after a confirmation; then each installed integration at or
   above the threshold that you have not reviewed, with its capabilities, its findings on demand and a
@@ -180,6 +182,13 @@ What to know:
 - Audits start one minute after Home Assistant has started, run one at a time, and are cached, so a
   restart clones nothing again. Changing an option reloads the integration: the Repairs follow the
   new threshold about a minute later.
+- Reviews are kept in `.storage/customs.reviews` and survive restarts. A new version of ha-customs
+  whose rules weigh differently on an integration shows its review as `changed`, like a change of
+  the integration would. A review is not a verdict from the tool: it records that a person looked.
+- The card is the one part of the integration written in JavaScript, which ha-customs does not
+  analyse. Customs therefore scores its own folder with incomplete coverage and the
+  `serves_frontend` capability, and says so. Everything the card shows from an audited repository
+  (names, messages, file paths) is escaped, and its only outbound links go to `https://github.com/`.
 
 ## Release zip against its tag
 
