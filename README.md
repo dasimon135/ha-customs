@@ -123,12 +123,17 @@ Settings > Devices & services.
 
 - **Risk score**: one device per installed custom integration, with a sensor scoring its installed
   code (0 to 100, kept in the history). Rescanned at startup and once a day, without any network.
+  Its `coverage_complete` attribute is false when part of the code was not read (JavaScript,
+  binaries, a file that does not parse): the score only speaks for what was.
 - **Update risk**: when HACS proposes an update of an installed custom integration, the integration
   runs the equivalent of `ha-customs update` from the installed version to the proposed one. The
-  sensor shows the score of what changes. Its `status` attribute reads `none`, `pending`, `audited`
-  or `failed`, and `error` gives the cause of a failure.
+  sensor shows the score of what changes. Its `status` attribute reads `none`, `pending`, `audited`,
+  `failed` or `not_audited`; `error` gives the cause of a failure and `reason` why an update was not
+  audited (`ambiguous`: its repository is installed in several folders; `no_release_url`: the update
+  names no release tag).
 - **Repair**: an update whose score reaches the threshold raises a Repair with the three most severe
-  findings and a link to the release notes. The threshold is an option, 15 by default (one HIGH
+  findings, the capabilities the new version adds, what the audit could not read, a link to GitHub's
+  comparison of the two versions and one to the release notes. The threshold is an option, 15 by default (one HIGH
   finding, or three MEDIUM ones). The Repair goes away when the update is installed, skipped, or
   replaced by a newer release, which is then audited.
 - **`customs.scan`**: rescans and returns the reports in report schema v1, the same contract as the
@@ -149,8 +154,10 @@ What to know:
 - Only integrations are audited. HACS also updates cards and themes, which are JavaScript, and
   ha-customs analyses Python: auditing them would suggest a safety it does not provide.
 - An update is matched to an installed folder through the GitHub URL in its manifest
-  (`issue_tracker` or `documentation`). An update that matches no folder, or several, is not audited,
-  and a debug log says which. A repository renamed since its manifest was written does not match:
+  (`issue_tracker` or `documentation`). An update that matches several folders is shown as
+  `not_audited` on each; one that matches none has no sensor, and is listed in the diagnostics
+  (Settings > Devices & services > Customs > Download diagnostics), with the scores, coverage and
+  audit status of every folder. The GitHub token is redacted there. A repository renamed since its manifest was written does not match:
   GitHub redirects the old name, but the integration compares names.
   A folder that is a link to another installed folder, like the sub integrations Spook links into
   `custom_components/`, is not scored twice.
