@@ -35,7 +35,7 @@ Elle ne bloque aucune mise à jour et n'installe rien d'elle-même.
 
 ## Ce que ça donne chez moi
 
-Quatre intégrations custom sur vingt atteignent le seuil, surtout parce qu'elles lisent des fichiers comme `secrets.yaml` ou `core.config_entries`. Ça ne les rend pas malveillantes. Ça les rend dignes d'être lues une fois, et c'est exactement à ça que sert le bouton « marquer comme revue ».
+Quatre intégrations custom sur vingt et une atteignent le seuil, surtout parce qu'elles lisent des fichiers comme `secrets.yaml` ou `core.config_entries`. Ça ne les rend pas malveillantes. Ça les rend dignes d'être lues une fois, et c'est exactement à ça que sert le bouton « marquer comme revue ».
 
 ## Les limites
 
