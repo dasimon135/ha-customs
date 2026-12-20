@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import traceback
 from pathlib import Path
 
 from . import llm, llm_anthropic, markdown, release
@@ -13,6 +14,18 @@ from .scanner import scan
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Exit 0 at or below the threshold, 1 above it, 2 when no verdict could be reached."""
+    try:
+        return _run(argv)
+    except Exception as exc:  # noqa: BLE001 - see below
+        # Python exits 1 on an uncaught exception, which is the code for "above the threshold".
+        traceback.print_exc()
+        print(f"ha-customs: unexpected error, {exc.__class__.__name__}: {exc}. The audit did not complete: "
+              "this is not a verdict.", file=sys.stderr)
+        return 2
+
+
+def _run(argv: list[str] | None) -> int:
     parser = argparse.ArgumentParser(prog="ha-customs", description="Risk-score a Home Assistant custom integration.")
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("scan", help="scan a local directory")

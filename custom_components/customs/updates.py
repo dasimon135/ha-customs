@@ -175,6 +175,11 @@ class UpdateAuditor:
         except (GitError, OSError, ValueError) as exc:
             self._failed(domain, audited, str(exc)[:200])
             return
+        except Exception as exc:  # noqa: BLE001 - any failure must end the audit, never hang it
+            # A bug of ours, or content the library still chokes on: left "pending", the update would never
+            # be retried and would never raise a Repair. A failure is retried, and the trace can be reported.
+            self._failed(domain, audited, f"{exc.__class__.__name__}: {exc}"[:200], exc)
+            return
         finally:
             self._in_flight.discard(audited.key)
         self._cache[audited.key] = report
@@ -187,7 +192,7 @@ class UpdateAuditor:
             self._apply(domain)
 
     @callback
-    def _failed(self, domain: str, audited: Pending, message: str) -> None:
+    def _failed(self, domain: str, audited: Pending, message: str, unexpected: Exception | None = None) -> None:
         current = self.pending.get(domain)
         if not current or current.key != audited.key:
             return  # superseded while it ran
@@ -195,7 +200,7 @@ class UpdateAuditor:
         if (domain, message) not in self._warned:
             self._warned.add((domain, message))
             _LOGGER.warning("Cannot audit the update of %s from %s to %s: %s",
-                            domain, audited.installed, audited.latest, message)
+                            domain, audited.installed, audited.latest, message, exc_info=unexpected)
         if unsub := self._retries.pop(domain, None):
             unsub()
 

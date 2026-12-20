@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from pathlib import Path
 from urllib.parse import unquote
@@ -10,7 +11,10 @@ from urllib.parse import unquote
 from ha_customs.diff import diff
 from ha_customs.health import github_fetcher
 from ha_customs.markdown import code, text
+from ha_customs.models import Finding, Report, Severity
 from ha_customs.scanner import find_integrations, scan
+
+_LOGGER = logging.getLogger(__name__)
 
 _NAME = r"[A-Za-z0-9_.-]+"
 RELEASE_URL = re.compile(rf"^https://github\.com/({_NAME}/{_NAME})/releases/tag/([^/?#]+)$")
@@ -100,8 +104,20 @@ def scan_installed(root: Path) -> tuple[dict[str, dict], dict[str, dict]]:
         if not isinstance(manifest, dict):
             continue
         manifests[folder.name] = manifest
-        reports[folder.name] = scan(folder).to_dict()
+        try:
+            reports[folder.name] = scan(folder).to_dict()
+        except Exception as exc:
+            # One folder that defeats the scanner must not take the scores of all the others down.
+            _LOGGER.exception("Cannot scan %s", folder.name)
+            reports[folder.name] = failed_report(folder, exc)
     return reports, manifests
+
+
+def failed_report(folder: Path, exc: Exception) -> dict:
+    """A report that says the folder was not analysed: never a clean score."""
+    why = f"the scan failed, nothing was analysed: {exc.__class__.__name__}: {exc}"[:300]
+    report = Report(target=str(folder), root=str(folder), findings=[Finding("CODE099", Severity.MEDIUM, why)])
+    return report.to_dict()
 
 
 def audit_update(repo: str, installed: str, latest: str, token: str | None) -> dict:

@@ -143,3 +143,18 @@ def test_cli_formats(tmp_path, capsys):
     assert capsys.readouterr().out.startswith("# ha-customs scan")
     with pytest.raises(SystemExit):
         main(["scan", str(root), "--json", "--format", "markdown"])
+
+
+@pytest.mark.parametrize("argv", [["scan", "."], ["diff", ".", "v1", "v2"], ["update", "o/r", "v2", "--previous", "v1"]])
+def test_an_unexpected_error_is_exit_2_not_a_verdict(monkeypatch, capsys, argv):
+    """Exit 1 means "above the threshold": a crash must never read as a verdict, in CI or in the Action."""
+    from ha_customs import cli
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("analyser bug")
+
+    monkeypatch.setattr(cli, "scan", boom)
+    monkeypatch.setattr(cli, "diff", boom)
+    assert main(argv) == 2
+    err = capsys.readouterr().err
+    assert "RuntimeError: analyser bug" in err and "not a verdict" in err

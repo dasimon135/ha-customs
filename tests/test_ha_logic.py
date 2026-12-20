@@ -144,3 +144,26 @@ def test_matching_domains_lists_every_folder_of_a_repository():
     manifests = {"a": {"documentation": "https://github.com/o/r"}, "b": {"issue_tracker": "https://github.com/o/r/issues"}}
     assert logic.matching_domains("o/r", manifests) == ["a", "b"]
     assert logic.matching_domains("o/x", manifests) == []
+
+
+def test_scan_installed_keeps_scoring_when_one_folder_breaks_the_scanner(tmp_path, monkeypatch, caplog):
+    for name in ("bad", "good"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "manifest.json").write_bytes(json.dumps({"domain": name, "name": name}).encode())
+        (tmp_path / name / "__init__.py").write_bytes(b"import os\nos.system('x')\n")
+    real = logic.scan
+
+    def scan(folder):
+        if Path(folder).name == "bad":
+            raise RuntimeError("analyser bug")
+        return real(folder)
+
+    monkeypatch.setattr(logic, "scan", scan)
+    reports, manifests = logic.scan_installed(tmp_path)
+    assert set(reports) == set(manifests) == {"bad", "good"}
+    assert reports["good"]["score"] > 0
+    bad = reports["bad"]
+    assert bad["schema_version"] == 1 and bad["target"] == "bad"
+    assert [f["rule_id"] for f in bad["findings"]] == ["CODE099"]
+    assert "RuntimeError: analyser bug" in bad["findings"][0]["message"]
+    assert "analyser bug" in caplog.text

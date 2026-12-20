@@ -135,6 +135,20 @@ async def test_failed_audit_raises_no_repair_and_retries_later(hass, audit, git)
     assert issue(hass) is not None
 
 
+async def test_unexpected_audit_error_is_a_failure_not_a_pending_audit(hass, audit, git, caplog):
+    """An audit that raised something unforeseen must not stay "pending" forever, without a retry."""
+    audit.side_effect = RuntimeError("analyser bug")
+    entry = await started(hass)
+    pending = entry.runtime_data.auditor.pending["thing"]
+    assert issue(hass) is None
+    assert pending.status == "failed" and pending.error == "RuntimeError: analyser bug"
+    assert "Traceback" in caplog.text  # a bug of ours: the log must allow reporting it
+    audit.side_effect, audit.return_value = None, report(15)
+    await settle(hass, STARTUP_DELAY + RETRY_AFTER + 2)
+    assert audit.call_count == 2
+    assert issue(hass) is not None
+
+
 async def test_failed_audit_warns_once(hass, audit, git, caplog):
     audit.side_effect = OSError("rate limited")
     await started(hass)
