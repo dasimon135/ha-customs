@@ -8,6 +8,8 @@ could hide a file from the audit. Not `git checkout`: it runs filters. Only plum
 from __future__ import annotations
 
 import os
+import re
+import shutil
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -15,6 +17,8 @@ from pathlib import Path, PurePosixPath
 SYMLINK = "120000"
 SUBMODULE = "160000"
 GIT_TIMEOUT = 300  # seconds; a clone of a large repository on a slow link stays well under this
+GITHUB = "https://github.com/"
+FULL_SHA = re.compile(r"[0-9a-f]{40}")
 
 
 class GitError(Exception):
@@ -41,9 +45,27 @@ def git(repo: Path | None, *args: str, data: bytes | None = None) -> bytes:
     return proc.stdout
 
 
-def clone(repo: str, dest: Path) -> Path:
-    """Bare clone of a public GitHub repository (OWNER/REPO): nothing is checked out."""
-    git(None, "clone", "--quiet", "--bare", f"https://github.com/{repo}.git", str(dest))
+def clone(repo: str, dest: Path, refs: list[str] | tuple[str, ...] = ()) -> Path:
+    """Bare copy of a public GitHub repository (OWNER/REPO): nothing is checked out.
+
+    With `refs`, only those commits are fetched, at depth 1: an audit reads two trees, not the history
+    (22 MB instead of 104 MB for a large repository). GitHub serves a tag, a branch or a full SHA that
+    way, not an abbreviated SHA: when one of the refs cannot be fetched, or does not resolve once
+    fetched, the whole history is cloned instead, as without `refs`.
+    """
+    url = f"{GITHUB}{repo}.git"
+    if refs:
+        try:
+            git(None, "init", "--quiet", "--bare", str(dest))
+            # A SHA lands in FETCH_HEAD; a name gets a local ref of the same name, for `resolve`.
+            specs = [ref if FULL_SHA.fullmatch(ref) else f"+{ref}:refs/tags/{ref}" for ref in refs]
+            git(dest, "fetch", "--quiet", "--depth", "1", "--no-tags", url, *specs)
+            for ref in refs:
+                resolve(dest, ref)
+            return dest
+        except GitError:
+            shutil.rmtree(dest, ignore_errors=True)
+    git(None, "clone", "--quiet", "--bare", url, str(dest))
     return dest
 
 

@@ -254,7 +254,7 @@ def diff(
         if Path(target).is_dir():
             repo = Path(target)
         elif REPO_RE.match(target):
-            repo = clone(target, work / "clone.git")
+            repo = clone(target, work / "clone.git", [ref for ref in (ref_a, ref_b) if ref])
             github_repo = github_repo or target
         else:
             raise GitError(f"not a directory nor OWNER/REPO: {target!r}")
