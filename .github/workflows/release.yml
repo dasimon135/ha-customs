@@ -1,0 +1,54 @@
+name: Release
+
+# Attaches customs.zip to every published release. hacs.json sets zip_release, so this
+# archive is what HACS downloads, and GitHub counts each download: that count is the only
+# install signal a custom integration gets.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to attach the archive to
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  zip:
+    name: Attach customs.zip
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: refs/tags/${{ github.event.release.tag_name || inputs.tag }}
+      - name: Build the archive
+        # HACS extracts it straight into custom_components/customs/, so the files sit at
+        # the root of the zip, not under the folder.
+        working-directory: custom_components/customs
+        run: zip -r -X "$GITHUB_WORKSPACE/customs.zip" . -x '*__pycache__*' '*.pyc'
+      - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" customs.zip --clobber
+
+  audit:
+    # Runs after the upload: before it, the release would have no zip to compare with its tag.
+    # The action of this very tag audits its own release, as the other integrations do with a
+    # pinned commit.
+    name: Audit what the release changes
+    needs: zip
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: refs/tags/${{ github.event.release.tag_name || inputs.tag }}
+      - uses: ./
+        with:
+          tag: ${{ github.event.release.tag_name || inputs.tag }}

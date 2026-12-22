@@ -1,4 +1,6 @@
 # Integration tests only (tests_ha/). The library suite needs `pip install -e ".[dev]"`.
 # Pinning phcc pins a matching Home Assistant release (0.13.375 = homeassistant 2026.10.4).
 pytest-homeassistant-custom-component==0.13.375
+# Not pinned by phcc: habluetooth 10 dropped util.recover_adapter, which its fixtures patch.
+habluetooth==9.0.0
 jsonschema>=4
