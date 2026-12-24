@@ -454,6 +454,20 @@ def test_lookalikes_of_credentials_are_not_sensitive(tmp_path, literal):
     assert "CODE030" not in ids(scan(make(tmp_path, code=f"x = {literal!r}\n")))
 
 
+@pytest.mark.parametrize("literal", ["oauth_provider", "cfg.oauth_provider.verify_token", "my_oauth_providers"])
+def test_an_oauth_provider_is_not_home_assistants_auth_provider(tmp_path, literal):
+    # ha-mcp keeps its own OAuth provider under this key: nine HIGH findings for nothing.
+    assert "CODE030" not in ids(scan(make(tmp_path, code=f"x = {literal!r}\n")))
+
+
+@pytest.mark.parametrize("literal", ["auth_provider", "auth_provider.homeassistant", "/config/auth_provider.homeassistant",
+                                     "config/auth_provider/homeassistant/create", "oauth_provider,auth_provider",
+                                     ".storage/auth_provider.homeassistant"])
+def test_home_assistants_auth_provider_is_still_reported(tmp_path, literal):
+    report = scan(make(tmp_path, code=f"x = {literal!r}\n"))
+    assert "references sensitive HA path/data 'auth_provider'" in [f.message for f in report.findings]
+
+
 @pytest.mark.parametrize("method", ["async_create_refresh_token", "async_create_access_token",
                                     "async_create_system_user"])
 def test_minting_credentials_is_reported(tmp_path, method):
