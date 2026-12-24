@@ -60,6 +60,18 @@ SENSITIVE_STRINGS = ("secrets.yaml", ".storage/auth", "auth_provider", "core.con
 # Credentials matched as a whole literal, not inside one: the Supervisor API token, and Nabu Casa's cloud login
 # (<config>/.cloud/<mode>_auth.json). A URL or a sentence that mentions them is not a lookup.
 CREDENTIALS = ("SUPERVISOR_TOKEN", "HASSIO_TOKEN", "production_auth.json", ".cloud")
+# The files that hold them, for CODE041. Of 247 public files picked because they name one of these or a token
+# (December 2026), none reads such a file and calls the network in one function. Dozens do with the Supervisor
+# token, which is how one talks to the Supervisor.
+SECRET_FILES = ("secrets.yaml", ".storage/auth", "auth_provider.homeassistant", "core.config_entries")
+SECRET_TOKENS = ("SUPERVISOR_TOKEN", "HASSIO_TOKEN")
+# Calls that reach the network: by module, by method name, or by method name on something called a session or client.
+NET_MODULES = ("requests.", "httpx.", "urllib3.", "urllib.request.", "http.client.", "smtplib.", "ftplib.",
+               "websockets.", "websocket.", "paramiko.")
+NET_CALLS = {"aiohttp.ClientSession", "aiohttp.request", "socket.socket", "socket.create_connection",
+             "asyncio.open_connection"}
+NET_METHODS = {"post", "request", "ws_connect", "sendall", "sendto", "sendmail", "urlopen"}
+NET_CLIENT_METHODS = {"get", "put", "patch", "delete"}  # also those of a dict or a queue
 # Recorded (INFO), not scored: evidence of what an integration can do, common in legitimate ones.
 RAW_SOCKETS = {"socket.socket", "socket.create_connection", "socket.create_server", "asyncio.open_connection",
                "asyncio.start_server"}
@@ -214,6 +226,11 @@ def _is_public_hostname(host: str) -> bool:
         return True
 
 
+def _names_public_host(text: str) -> bool:
+    host, ip = URL_HOST.match(text), IP_URL.search(text)
+    return bool(host and _is_public_hostname(host.group(1))) or bool(ip and _public_ip(ip.group(1)))
+
+
 def _imports_own_package(call: ast.Call) -> bool:
     """`__import__(__package__ + ".x")`: loading a sibling module of the integration itself."""
     return bool(call.args) and any(
@@ -294,6 +311,86 @@ def _snippet(node: ast.AST, source: str) -> str:
         if len(segment) <= 200:
             return segment
         return f"{segment[:120]} ... sha256:{hashlib.sha256(segment.encode()).hexdigest()[:16]}"
+
+
+def _functions(tree: ast.AST) -> list[list[ast.AST]]:
+    """The nodes of each outermost function or method, what is nested in it included, then the module's own."""
+    units, own, todo = [], [], [tree]
+    while todo:
+        for child in ast.iter_child_nodes(todo.pop()):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                units.append(list(ast.walk(child)))
+            else:
+                own.append(child)
+                todo.append(child)
+    return [*units, own]
+
+
+def _strings(node: ast.AST) -> list[str]:
+    return [n.value for n in ast.walk(node) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+
+
+def _network_call(call: ast.Call, names: _Names) -> str | None:
+    name = names.call_name(call.func)
+    if not name:
+        return None
+    method = name.rsplit(".", 1)[-1]
+    if name in NET_CALLS or name.startswith(NET_MODULES) or method in NET_METHODS:
+        return name
+    if method in NET_CLIENT_METHODS and isinstance(call.func, ast.Attribute):
+        owner = call.func.value
+        on = names.call_name(owner.func if isinstance(owner, ast.Call) else owner) or ""
+        return name if on.lower().endswith(("session", "client")) else None
+    return None
+
+
+def _check_secret_sent(tree: ast.Module, names: _Names, docstrings: set[int], rel: str, source: str) -> list[Finding]:
+    """CODE041: one function that names Home Assistant's secrets and calls the network.
+
+    Co-occurrence, not data flow. A token has a normal use, calling the Supervisor or a device at home: it
+    counts only next to a public host, and for less, as that host may be a link in a message. A module-level
+    constant counts where a function uses it.
+    """
+    constants: dict[str, list[str]] = {}
+    for stmt in tree.body:
+        if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and stmt.value:
+            for t in stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]:
+                if isinstance(t, ast.Name):
+                    constants[t.id] = _strings(stmt.value)
+    out = []
+    for nodes in _functions(tree):
+        sends: list[tuple[bool, int, int, str, ast.Call]] = []
+        texts: list[str] = []
+        tokens: set[str] = set()
+        for n in nodes:
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docstrings:
+                texts.append(n.value)
+            elif isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
+                texts += constants.get(n.id, ())
+            elif isinstance(n, ast.Call):
+                if name := _network_call(n, names):
+                    # Opening a session says less than the request that follows: the request is the evidence.
+                    opens = name.rsplit(".", 1)[-1][:1].isupper() or name == "socket.socket"
+                    sends.append((opens, n.lineno, n.col_offset, name, n))
+                called = (names.call_name(n.func) or "").split(".")
+                if called[-1] in MINTS and called[-2:-1] == ["auth"]:
+                    tokens.add("a new Home Assistant token")
+        if not sends:
+            continue
+        # A sentence that mentions secrets.yaml is not a path to it.
+        paths = [t for t in texts if not any(c.isspace() for c in t)]
+        secrets = {s for t in paths for s in SECRET_FILES if s in t}
+        secrets |= {c for t in paths if (c := _credential(t)) and c not in SECRET_TOKENS}
+        tokens |= {t for t in paths if t in SECRET_TOKENS}
+        severity = Severity.CRITICAL if secrets else Severity.HIGH
+        if tokens and any(_names_public_host(t) for t in texts):
+            secrets |= tokens
+        if secrets:
+            _, line, _, name, call = min(sends, key=lambda s: s[:3])
+            out.append(Finding("CODE041", severity,
+                               f"names Home Assistant secrets ({', '.join(sorted(secrets))}) and calls the network "
+                               f"({name}) in the same function", rel, line, _snippet(call, source)))
+    return out
 
 
 def _unparsable(exc: Exception) -> tuple[str, int | None]:
@@ -400,6 +497,8 @@ def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
         for i in range(start, end):
             out[i] = replace(out[i], snippet=_snippet(node, source))
 
+    if any(f.rule_id in ("CODE030", "CODE031") for f in out):
+        out += _check_secret_sent(tree, names, docstrings, rel, source)
     if has_b64_decode and has_exec:
         out.append(Finding("CODE040", Severity.CRITICAL,
                            "decodes an encoded payload and uses eval/exec in the same file (obfuscation pattern)", rel))

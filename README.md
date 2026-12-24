@@ -321,6 +321,7 @@ GitHub mention or an issue reference to the page. Checked against GitHub's own r
 | CODE030 | references `secrets.yaml`, `.storage/auth`, `core.config_entries`, the Supervisor token, Nabu Casa's `.cloud` login | HIGH |
 | CODE031 | `hass.auth` creates a system user, a refresh token or an access token | MEDIUM |
 | CODE040 | decodes an encoded payload (base64, hex, zlib, lzma, bz2, gzip, codecs) and `eval`/`exec`s it in the same file | CRITICAL |
+| CODE041 | one function names a file of Home Assistant secrets and calls the network (CRITICAL); or the Supervisor token or a token it creates, next to a public host (HIGH) | yes |
 | CODE060 | loads a native library through `ctypes` | MEDIUM |
 | CODE070 | compiled module Python can import: `.so`, `.pyd`, `.pyc` outside `__pycache__` | HIGH |
 | CODE080 | installs a package at runtime (`install_package`, `pip`) | HIGH |
@@ -345,6 +346,8 @@ Names are resolved per file: import aliases (`import os as o`, `from subprocess 
 
 ## Limits (read these)
 
+- CODE041 means "in the same function", not "proven to be sent". Secrets read in one function and sent by
+  another are not seen as such: each half is still reported on its own (CODE030, and the host in NET010).
 - No data-flow analysis. A path, URL or name built at runtime is not seen: `getattr` and
   `import_module` are followed only with a literal name (a computed name on a dangerous module is
   CODE004). Resolution is not flow-sensitive: a name bound to `os.system` anywhere in a file is read
