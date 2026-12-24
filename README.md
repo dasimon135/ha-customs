@@ -325,6 +325,7 @@ GitHub mention or an issue reference to the page. Checked against GitHub's own r
 | CODE070 | compiled module Python can import: `.so`, `.pyd`, `.pyc` outside `__pycache__` | HIGH |
 | CODE080 | installs a package at runtime (`install_package`, `pip`) | HIGH |
 | CODE090 | serves files or JavaScript to the browser (static paths, `add_extra_js_url`, a custom panel) | info only |
+| CODE100 | invisible Unicode characters that reorder the displayed code (bidirectional controls, "Trojan Source"), once per file | MEDIUM |
 | CODE050 / CODE051 | writes / deletes a path provably outside the integration folder | yes |
 | NET001 / NET002 | URL with a public raw IP / plain HTTP to a public host | yes |
 | NET010 | public host named in a URL literal (the host inventory, `hosts` in the report) | info only |

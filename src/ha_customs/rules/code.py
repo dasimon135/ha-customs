@@ -80,6 +80,9 @@ IP_URL = re.compile(r"https?://(\d{1,3}(?:\.\d{1,3}){3})")
 PLAIN_HTTP = re.compile(r"^http://([A-Za-z0-9.-]+)", re.IGNORECASE)
 # Read into memory whole. The largest legitimate source of the calibration corpus is 27 MB of embedded images.
 MAX_SOURCE_BYTES = 64 * 1024 * 1024
+# Unicode embeddings, overrides and isolates: they make an editor or GitHub show the code in another order than
+# Python reads it ("Trojan Source", CVE-2021-42574). Right-to-left text itself needs none of them.
+BIDI_CONTROLS = re.compile("[\\u202a-\\u202e\\u2066-\\u2069]")
 COMPILED_SUFFIXES = (".so", ".pyd", ".pyc")
 
 
@@ -301,14 +304,27 @@ def _unparsable(exc: Exception) -> tuple[str, int | None]:
     return f"{exc.__class__.__name__} while parsing", None
 
 
+def _check_bidi(source: str, rel: str) -> list[Finding]:
+    """One finding per file: a file of right-to-left texts must not add up. The snippet holds every line
+    concerned, so a diff sees one more appear, with the characters escaped: raw, they would reorder the report."""
+    lines = [(i, line) for i, line in enumerate(source.split("\n"), 1) if BIDI_CONTROLS.search(line)]
+    if not lines:
+        return []
+    points = ", ".join(f"U+{ord(c):04X}" for c in sorted(set(BIDI_CONTROLS.findall(source))))
+    snippet = "\n".join(BIDI_CONTROLS.sub(lambda m: f"\\u{ord(m[0]):04x}", line.strip()) for _, line in lines)
+    return [Finding("CODE100", Severity.MEDIUM, f"invisible bidirectional control characters ({points}): "
+                    "the code may not read as it runs", rel, lines[0][0], snippet)]
+
+
 def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
+    bidi = _check_bidi(source, rel)  # on the text: the parser drops comments, where the trick usually hides
     try:
         tree = ast.parse(source)
     except (SyntaxError, ValueError, RecursionError, MemoryError) as exc:
         # Python cannot compile it either, but the audit must say it did not read it.
         why, line = _unparsable(exc)
         digest = hashlib.sha256(source.encode(errors="surrogatepass")).hexdigest()
-        return [Finding("CODE000", Severity.MEDIUM, f"file does not parse: {why}", rel, line, digest)]
+        return [*bidi, Finding("CODE000", Severity.MEDIUM, f"file does not parse: {why}", rel, line, digest)]
 
     names = _Names(tree)
     # Docstrings are prose, not network calls: leave them out of the host inventory.
@@ -387,7 +403,7 @@ def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
     if has_b64_decode and has_exec:
         out.append(Finding("CODE040", Severity.CRITICAL,
                            "decodes an encoded payload and uses eval/exec in the same file (obfuscation pattern)", rel))
-    return out
+    return bidi + out
 
 
 def _unreadable(py: Path, root: Path) -> str | None:

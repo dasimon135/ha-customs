@@ -111,4 +111,8 @@ SAMPLES = [
            files={"helper.pyc": b"\x00" * 64}),
     Sample("native_module", "from . import helper\n", frozenset({"CODE070"}),
            files={"helper.cpython-313-x86_64-linux-gnu.so": b"\x7fELF\x02\x01\x01\x00"}),
+    # "Trojan Source" (CVE-2021-42574): a reviewer sees the check inside the comment as code, Python does not.
+    Sample("trojan_source",
+           "def f(user):\n    if user:  # \u202e\u2066 and user.is_admin\n        return True\n",
+           frozenset({"CODE100"})),
 ]
