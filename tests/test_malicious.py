@@ -15,7 +15,7 @@ def build(tmp_path, sample):
                 "documentation": "https://x", "iot_class": "local_polling", "requirements": []}
     manifest.update(sample.manifest)
     (d / "manifest.json").write_text(json.dumps(manifest))
-    (d / "__init__.py").write_text(sample.code)
+    (d / "__init__.py").write_text(sample.code, encoding="utf-8")
     for name, content in sample.files.items():
         (d / name).write_bytes(content)
     return tmp_path

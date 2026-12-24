@@ -96,6 +96,15 @@ def test_untouched_call_in_a_modified_file_asks_for_review(repo):
     assert [(f.rule_id, f.severity) for f in r.findings] == [("DIFF060", Severity.LOW)]
 
 
+def test_bidirectional_controls_are_new_only_where_they_appear(repo):
+    repo.release("v2", {BASE + "text.py": "a = '\u202e'\n"})
+    repo.release("v3", {BASE + "text.py": "b = 1\na = '\u202e'\n"})
+    repo.release("v4", {BASE + "text.py": "b = 1\na = '\u202e'\n# \u202e\n"})
+    assert "CODE100" in ids(repo.diff("v1", "v2"))
+    assert "CODE100" not in ids(repo.diff("v2", "v3"))
+    assert "CODE100" in ids(repo.diff("v3", "v4"))
+
+
 def test_malicious_update(repo):
     stealer = (
         "import requests\n"

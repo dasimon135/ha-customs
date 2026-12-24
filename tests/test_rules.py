@@ -486,3 +486,42 @@ def test_raw_socket_is_recorded_not_scored(tmp_path, code):
 def test_serving_the_browser_is_recorded_not_scored(tmp_path, code):
     report = scan(make(tmp_path, code=code))
     assert [(f.rule_id, f.severity) for f in report.findings] == [("CODE090", Severity.INFO)]
+
+
+def bidi(tmp_path, source):
+    root = make(tmp_path)
+    (root / "custom_components" / "demo" / "__init__.py").write_bytes(source.encode())
+    return [f for f in scan(root).findings if f.rule_id == "CODE100"]
+
+
+@pytest.mark.parametrize("point", [*range(0x202A, 0x202F), *range(0x2066, 0x206A)])
+def test_bidirectional_control_is_flagged(tmp_path, point):
+    found = bidi(tmp_path, f"x = 1\ny = 2  # a{chr(point)}b\n")
+    assert [(f.severity, f.line) for f in found] == [(Severity.MEDIUM, 2)]
+    assert f"U+{point:04X}" in found[0].message
+
+
+def test_bidirectional_controls_count_once_per_file_and_are_shown_escaped(tmp_path):
+    [found] = bidi(tmp_path, "a = '\u202e'\nb = 2\nc = '\u2066\u202e'\n")
+    assert found.line == 1
+    assert "U+202E, U+2066" in found.message
+    # The evidence must not reorder the report that quotes it.
+    assert found.snippet == "a = '\\u202e'\nc = '\\u2066\\u202e'"
+
+
+def test_bidirectional_control_in_a_file_that_does_not_parse(tmp_path):
+    assert len(bidi(tmp_path, "def (\n# \u202e\n")) == 1
+
+
+def test_bidirectional_control_line_number_is_python_s(tmp_path):
+    # A form feed and U+2028 end a line for str.splitlines, not for Python.
+    assert bidi(tmp_path, "x = 1\r\n\x0c\ny = '\u2028'\n# \u202e\n")[0].line == 4
+
+
+@pytest.mark.parametrize("source", [
+    "x = 'שלום עולם'\n",  # right-to-left text needs no control character
+    "x = '\\u202e'\n",  # written as an escape: it reads as what it is
+    "x = 'a\u200fb'\n",  # a mark, not an override: it reorders no code
+])
+def test_ordinary_right_to_left_text_is_not_flagged(tmp_path, source):
+    assert bidi(tmp_path, source) == []
