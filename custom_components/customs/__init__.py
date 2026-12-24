@@ -15,6 +15,7 @@ from homeassistant.helpers.typing import ConfigType
 from .const import DOMAIN
 from .coordinator import InstalledCoordinator
 from .frontend import async_register_card
+from .installs import InstallChecks
 from .reviews import Reviews
 from .services import async_setup_services
 from .updates import UpdateAuditor
@@ -28,6 +29,7 @@ class CustomsData:
     installed: InstalledCoordinator
     auditor: UpdateAuditor
     reviews: Reviews
+    installs: InstallChecks
 
 
 type CustomsConfigEntry = ConfigEntry[CustomsData]
@@ -43,17 +45,20 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: CustomsConfigEntry) -> bool:
     installed = InstalledCoordinator(hass, entry)
     await installed.async_config_entry_first_refresh()
-    auditor = UpdateAuditor(hass, entry, installed)
+    installs = InstallChecks(hass, entry, installed)
+    auditor = UpdateAuditor(hass, entry, installed, installs)
     reviews = Reviews(hass)
     await reviews.async_load()
-    entry.runtime_data = CustomsData(installed, auditor, reviews)
+    entry.runtime_data = CustomsData(installed, auditor, reviews, installs)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await installs.async_start()
     await auditor.async_start()
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: CustomsConfigEntry) -> bool:
     entry.runtime_data.auditor.async_stop()
+    entry.runtime_data.installs.async_stop()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 

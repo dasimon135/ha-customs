@@ -33,5 +33,6 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Customs
                      "reason": p.reason, "error": p.error, "score": p.report["score"] if p.report else None}
             for domain, p in sorted(auditor.pending.items())
         },
+        "installs": dict(sorted(entry.runtime_data.installs.results.items())),
         "unmatched": dict(auditor.unmatched),
     }

@@ -37,6 +37,14 @@
               "reviewed": "Reviewed",
               "changed": "Changed since the review"
             }
+          },
+          "installed_files": {
+            "name": "Installed files",
+            "state": {
+              "not_checked": "Not checked",
+              "as_audited": "As audited",
+              "different": "Different from the audit"
+            }
           }
         }
       },
@@ -49,6 +57,10 @@
     "risky_update": {
       "title": "Risky update for {name}",
       "description": "Updating {name} from {from_version} to {to_version} brings a risk score of {score}/100.\n\n{findings}\n\n{details}[Compare {from_version} and {to_version} on GitHub]({compare_url}). A score sorts, it does not certify. Read the release notes before you update."
+    },
+    "install_differs": {
+      "title": "{name} is not what was audited",
+      "description": "The installed files of {name} {version} differ from the ones Customs audited:\n\n{files}\n\nEither they were edited on this system, or the tag or the release file changed on GitHub after the audit. If you did not edit them, download {version} again from the Marketplace, then run the customs.scan action. If the difference stays, read these files before you restart Home Assistant."
     },
     "git_missing": {
       "title": "Customs cannot audit updates",

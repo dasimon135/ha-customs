@@ -18,6 +18,7 @@ from .capabilities import capabilities
 from .compare import WEB_SUFFIXES, is_binary, relative, subtract
 from .gittree import GitError, Tree, clone, materialize
 from .health import REPO_RE
+from .installed import fingerprints
 from .models import Finding, Report, Severity, ordered
 from .rules import deps
 from .rules.manifest import requirement_list
@@ -40,6 +41,9 @@ class DiffReport(Report):
     release_audited: bool = False  # the new release archive was compared with its tag
     capabilities_before: list[str] = field(default_factory=list)  # of the whole old version
     capabilities_after: list[str] = field(default_factory=list)  # of the whole new version, its zip included
+    # Of the files the new version installs, by domain: `installed.compare` checks an installed folder against
+    # them. Not in the JSON report. Empty when what gets installed was not read.
+    fingerprints: dict[str, dict[str, str]] = field(default_factory=dict)
     kind: str = "diff"
 
     @property
@@ -232,6 +236,16 @@ def _release_findings(a: Tree, b: Tree, repo: str, ref_a: str | None, ref_b: str
     return added + [f for f in new if f.rule_id == "ZIP000" and f not in added], new, old
 
 
+def _fingerprints(root: Path) -> dict[str, dict[str, str]]:
+    """By domain, the name of the folder HACS installs into."""
+    out = {}
+    for integration in find_integrations(root):
+        domain = (_manifest(integration) or {}).get("domain")
+        if isinstance(domain, str):
+            out[domain] = fingerprints(integration)
+    return out
+
+
 def diff(
     target: str,
     ref_a: str | None,
@@ -265,6 +279,8 @@ def diff(
         if not ref_a:
             # Against nothing, every dependency, host and directory is "new": that is a scan, not news.
             report.findings = [f for f in report.findings if f.rule_id not in CHANGE_ONLY]
+        if not release.hacs_settings(b).get("zip_release"):
+            report.fingerprints = _fingerprints(b.root)
         if audit_release and github_repo:
             zips = _release_findings(a, b, github_repo, ref_a, ref_b, work, github_fetch, fetch_asset)
             if zips is not None:
@@ -277,6 +293,7 @@ def diff(
                     # The warning that the archive is not audited no longer applies.
                     report.findings = [f for f in report.findings if f.rule_id != "DIFF033"]
                     report.release_audited = True
+                    report.fingerprints = _fingerprints(work / "release-b" / "zip")
                 report.findings += found
         if reviewer:
             docs, left_out = llm.diff_documents(a, b, report.changed_files, report.findings, work / "release-b" / "zip")
