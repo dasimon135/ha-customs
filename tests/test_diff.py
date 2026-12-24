@@ -118,11 +118,11 @@ def test_malicious_update(repo):
         manifest={"requirements": ["foo==1.0", "totally-legit==0.1"], "codeowners": ["@someone-else"]},
     )
     r = repo.diff()
-    assert {"CODE030", "CODE070", "DIFF001", "DIFF010", "DIFF020"} <= ids(r)
+    assert {"CODE030", "CODE041", "CODE070", "DIFF001", "DIFF010", "DIFF020"} <= ids(r)
     # The added module is CODE070, Python imports it: not also DIFF030, which would count it twice.
     assert "DIFF030" not in ids(r)
     assert r.new_hosts == ["collect.evil-example.net"]
-    assert r.score == 15 + 5 + 1 + 1 + 15
+    assert r.score == 15 + 40 + 5 + 1 + 1 + 15
     assert BASE + "telemetry.py" in r.changed_files["added"]
 
 
