@@ -21,7 +21,7 @@ inputs:
     description: Fail the step when the score of what is new is above this number. Empty never fails on the score.
     default: ""
   online:
-    description: Also look up pinned requirements on osv.dev (sends package names and versions only).
+    description: Also look up pinned requirements on osv.dev, and on pypi.org the age of added packages (sends package names and versions only).
     default: "false"
   python-version:
     description: Python used to run ha-customs (3.12 or newer).

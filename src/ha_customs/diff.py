@@ -100,7 +100,7 @@ def _requirements(manifest: dict) -> dict[str, str]:
     return out
 
 
-def _manifest_changes(old: Path | None, new: Path, rel: str) -> list[Finding]:
+def _manifest_changes(old: Path | None, new: Path, rel: str, pypi_fetch: deps.PyPIFetcher | None) -> list[Finding]:
     after = _manifest(new)
     before = _manifest(old) if old else {}
     if after is None or before is None:
@@ -115,6 +115,9 @@ def _manifest_changes(old: Path | None, new: Path, rel: str) -> list[Finding]:
                 out.append(Finding("DIFF003", Severity.LOW, f"dependency pin loosened: {a[name]} -> {req}", rel))
             else:
                 out.append(Finding("DIFF002", Severity.INFO, f"dependency changed: {a[name]} -> {req}", rel))
+    if pypi_fetch:
+        # A requirement given by URL does not come from PyPI (MAN010 reports it).
+        out += deps.check_new([name for name, req in b.items() if name not in a and "://" not in req], rel, pypi_fetch)
     out.extend(Finding("DIFF004", Severity.INFO, f"dependency removed: {req}", rel)
                for name, req in a.items() if name not in b)
     if old and before.get("codeowners") != after.get("codeowners"):
@@ -164,7 +167,8 @@ def _prefix(integration: Path, root: Path) -> str:
     return "" if rel == "." else rel + "/"
 
 
-def diff_trees(a: Tree, b: Tree, online: bool = False, osv_fetch: deps.Fetcher | None = None) -> DiffReport:
+def diff_trees(a: Tree, b: Tree, online: bool = False, osv_fetch: deps.Fetcher | None = None,
+               pypi_fetch: deps.PyPIFetcher | None = None) -> DiffReport:
     ra = scan(a.root, online=online, osv_fetch=osv_fetch)
     rb = scan(b.root, online=online, osv_fetch=osv_fetch)
     before, after = relative(ra.findings, a.root), relative(rb.findings, b.root)
@@ -184,7 +188,7 @@ def diff_trees(a: Tree, b: Tree, online: bool = False, osv_fetch: deps.Fetcher |
     for prefix, integration in new.items():
         if prefix not in old:
             extra.append(Finding("DIFF040", Severity.MEDIUM, "new integration directory", prefix or "."))
-        extra += _manifest_changes(old.get(prefix), integration, prefix + "manifest.json")
+        extra += _manifest_changes(old.get(prefix), integration, prefix + "manifest.json", pypi_fetch)
 
     new_hosts = sorted(set(rb.hosts) - set(ra.hosts))
     for host in new_hosts:
@@ -257,11 +261,14 @@ def diff(
     github_fetch: health.Fetcher | None = None,
     fetch_asset: release.Downloader | None = None,
     reviewer: llm.Reviewer | None = None,
+    pypi_fetch: deps.PyPIFetcher | None = None,
 ) -> DiffReport:
     """`target` is a local git repository, or OWNER/REPO on GitHub (cloned bare into a temp directory).
 
     For a GitHub repository (or when `github_repo` names it) that installs from a release archive, the
     archives of both refs are compared with their tags. `ref_a` None is a first release: everything is new.
+
+    `online` asks OSV and PyPI; `pypi_fetch` alone asks PyPI only, about the packages the new version adds.
     """
     with tempfile.TemporaryDirectory(prefix="ha-customs-", ignore_cleanup_errors=True) as tmp:
         work = Path(tmp)
@@ -275,7 +282,9 @@ def diff(
         # Both sides use the same directory name so that a repo-root integration keeps one identity.
         a = materialize(repo, ref_a, work / "a" / "repo") if ref_a else _nothing(work / "a" / "repo")
         b = materialize(repo, ref_b, work / "b" / "repo")
-        report = diff_trees(a, b, online=online, osv_fetch=osv_fetch)
+        if online and pypi_fetch is None:
+            pypi_fetch = health.github_fetcher(None)
+        report = diff_trees(a, b, online=online, osv_fetch=osv_fetch, pypi_fetch=pypi_fetch if ref_a else None)
         if not ref_a:
             # Against nothing, every dependency, host and directory is "new": that is a scan, not news.
             report.findings = [f for f in report.findings if f.rule_id not in CHANGE_ONLY]
