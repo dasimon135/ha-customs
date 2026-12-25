@@ -9,7 +9,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.customs.const import CONF_THRESHOLD, DOMAIN
 
-from .common import report, started, write_integration
+from .common import report, settle, started, write_integration
 
 SCHEMA = json.loads((Path(__file__).parents[1] / "src" / "ha_customs" / "report.schema.json").read_bytes())
 
@@ -18,7 +18,7 @@ async def setup(hass) -> MockConfigEntry:
     entry = MockConfigEntry(domain=DOMAIN, options={CONF_THRESHOLD: 15})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
+    await settle(hass)
     return entry
 
 

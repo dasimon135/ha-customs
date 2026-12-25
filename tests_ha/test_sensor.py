@@ -25,7 +25,7 @@ async def setup(hass) -> MockConfigEntry:
     entry = MockConfigEntry(domain=DOMAIN, options={CONF_THRESHOLD: 15})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
+    await settle(hass)
     return entry
 
 
@@ -57,7 +57,7 @@ async def test_new_folder_appears_at_the_next_scan(hass):
     entry = await setup(hass)
     write_integration(hass, "late", b"")
     await entry.runtime_data.installed.async_refresh()
-    await hass.async_block_till_done()
+    await settle(hass)
     assert hass.states.get(entity_id(hass, "late", "risk_score")).state.isdigit()
 
 
@@ -67,7 +67,7 @@ async def test_removed_folder_loses_its_device_at_the_next_scan(hass):
     entry = await setup(hass)
     shutil.rmtree(Path(hass.config.path("custom_components")) / "gone")
     await entry.runtime_data.installed.async_refresh()
-    await hass.async_block_till_done()
+    await settle(hass)
     assert device(hass, "gone") is None and entity_id(hass, "gone", "risk_score") is None
     assert device(hass, "kept") is not None
 
@@ -78,7 +78,7 @@ async def test_device_left_from_a_previous_run_is_removed_at_setup(hass):
     dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, identifiers={(DOMAIN, "old")})
     write_integration(hass, "kept", b"")
     assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
+    await settle(hass)
     assert device(hass, "old") is None
     assert device(hass, "kept") is not None
 

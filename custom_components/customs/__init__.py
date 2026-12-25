@@ -44,7 +44,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: CustomsConfigEntry) -> bool:
     installed = InstalledCoordinator(hass, entry)
-    await installed.async_config_entry_first_refresh()
+    await installed.async_load()
     installs = InstallChecks(hass, entry, installed)
     auditor = UpdateAuditor(hass, entry, installed, installs)
     reviews = Reviews(hass)
@@ -53,6 +53,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: CustomsConfigEntry) -> b
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await installs.async_start()
     await auditor.async_start()
+    installed.async_scan_once_started()
     return True
 
 
