@@ -146,12 +146,11 @@ def is_linked_copy(folder: Path, real_root: Path) -> bool:
     return folder.is_symlink() and folder.resolve().is_relative_to(real_root)
 
 
-def scan_installed(root: Path) -> tuple[dict[str, dict], dict[str, dict]]:
-    """(reports, manifests) by domain for every integration folder under custom_components/."""
-    reports: dict[str, dict] = {}
+def read_manifests(root: Path) -> dict[str, dict]:
+    """The manifest of every integration folder under custom_components/, by domain. Reads nothing else."""
     manifests: dict[str, dict] = {}
     if not root.is_dir():
-        return reports, manifests
+        return manifests
     real_root = root.resolve()
     for folder in find_integrations(root):
         if is_linked_copy(folder, real_root):
@@ -160,15 +159,23 @@ def scan_installed(root: Path) -> tuple[dict[str, dict], dict[str, dict]]:
             manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if not isinstance(manifest, dict):
-            continue
-        manifests[folder.name] = manifest
+        if isinstance(manifest, dict):
+            manifests[folder.name] = manifest
+    return manifests
+
+
+def scan_installed(root: Path) -> tuple[dict[str, dict], dict[str, dict]]:
+    """(reports, manifests) by domain for every integration folder under custom_components/."""
+    reports: dict[str, dict] = {}
+    manifests = read_manifests(root)
+    for domain in manifests:
+        folder = root / domain
         try:
-            reports[folder.name] = scan(folder).to_dict()
+            reports[domain] = scan(folder).to_dict()
         except Exception as exc:
             # One folder that defeats the scanner must not take the scores of all the others down.
-            _LOGGER.exception("Cannot scan %s", folder.name)
-            reports[folder.name] = failed_report(folder, exc)
+            _LOGGER.exception("Cannot scan %s", domain)
+            reports[domain] = failed_report(folder, exc)
     return reports, manifests
 
 

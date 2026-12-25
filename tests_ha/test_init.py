@@ -3,7 +3,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.customs.const import CONF_THRESHOLD, DOMAIN
 
-from .common import write_integration
+from .common import settle, write_integration
 
 
 @pytest.fixture
@@ -16,7 +16,7 @@ async def entry(hass):
 async def test_setup_scores_each_installed_integration(hass, entry):
     write_integration(hass, "risky", b"import os\nos.system('x')\n")
     assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
+    await settle(hass)
     reports = entry.runtime_data.installed.data.reports
     assert reports["risky"]["score"] > 0
 
@@ -35,6 +35,6 @@ async def test_unload_and_remove_clear_the_issues(hass, entry):
     ir.async_create_issue(hass, "other", "keep_me", is_fixable=False, severity=ir.IssueSeverity.WARNING,
                           translation_key="x")
     assert await hass.config_entries.async_remove(entry.entry_id)
-    await hass.async_block_till_done()
+    await settle(hass)
     assert ir.async_get(hass).async_get_issue(DOMAIN, "risky_update_x") is None
     assert ir.async_get(hass).async_get_issue("other", "keep_me") is not None

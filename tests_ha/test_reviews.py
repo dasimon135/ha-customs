@@ -7,7 +7,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.customs.const import CONF_THRESHOLD, DOMAIN
 
-from .common import ENTITY, report, started, write_integration
+from .common import ENTITY, report, settle, started, write_integration
 
 RISKY = b"import os\nos.system('x')\n"
 
@@ -21,7 +21,7 @@ async def setup(hass) -> MockConfigEntry:
     entry = MockConfigEntry(domain=DOMAIN, options={CONF_THRESHOLD: 15})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
+    await settle(hass)
     return entry
 
 
@@ -45,10 +45,10 @@ async def test_a_review_survives_a_restart(hass):
     write_integration(hass, "risky", RISKY)
     entry = await setup(hass)
     await call(hass, "mark_reviewed", domain="risky")
-    await hass.async_block_till_done()
+    await settle(hass)
     assert state(hass, "risky").attributes["review"] == "reviewed"
     assert await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
+    await settle(hass)
     assert state(hass, "risky").attributes["review"] == "reviewed"
 
 
@@ -58,7 +58,7 @@ async def test_a_reviewed_integration_that_changes_comes_back(hass):
     await call(hass, "mark_reviewed", domain="risky")
     write_integration(hass, "risky", RISKY + b"import subprocess\nsubprocess.run('y')\n")
     await call(hass, "scan")
-    await hass.async_block_till_done()
+    await settle(hass)
     assert state(hass, "risky").attributes["review"] == "changed"
 
 
@@ -67,7 +67,7 @@ async def test_clearing_a_review(hass):
     await setup(hass)
     await call(hass, "mark_reviewed", domain="risky")
     await call(hass, "clear_review", domain="risky")
-    await hass.async_block_till_done()
+    await settle(hass)
     assert state(hass, "risky").attributes["review"] == "pending"
 
 

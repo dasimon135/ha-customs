@@ -124,7 +124,9 @@ Settings > Devices & services.
 ![The Customs card: four installed integrations at or above the Repair threshold, each with its score, level, number of findings and what its code can do, then the pending updates and a rescan button. The names of third-party integrations are greyed out](https://raw.githubusercontent.com/dasimon135/ha-customs/main/docs/images/card_en.png)
 
 - **Risk score**: one device per installed custom integration, with a sensor scoring its installed
-  code (0 to 100, kept in the history). Rescanned at startup and once a day, without any network.
+  code (0 to 100, kept in the history). Rescanned once a day and after each start of Home
+  Assistant, which does not wait for it: until then the last score is shown, or none if the integration
+  or ha-customs changed version since. No network involved.
   Its `coverage_complete` attribute is false when part of the code was not read (JavaScript,
   binaries, a file that does not parse): the score only speaks for what was.
 - **Update risk**: when HACS proposes an update of an installed custom integration, the integration

@@ -56,7 +56,7 @@ async def async_setup_entry(
     @callback
     def follow_installed() -> None:
         """Add the entities of new folders; remove the devices of folders that are gone."""
-        domains = set(installed.data.reports)
+        domains = set(installed.data.manifests)
         if new := sorted(domains - known):
             known.update(new)
             async_add_entities(
