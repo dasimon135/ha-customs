@@ -477,7 +477,9 @@ def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
                                    rel, node.lineno))
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
             val = node.value
-            for s in [s for s in SENSITIVE_STRINGS if s in val] + [c for c in [_credential(val)] if c]:
+            # An "oauth_provider" is an integration's own, not Home Assistant's "auth_provider".
+            paths = val.replace("oauth_provider", " ")
+            for s in [s for s in SENSITIVE_STRINGS if s in paths] + [c for c in [_credential(val)] if c]:
                 out.append(Finding("CODE030", Severity.HIGH,
                                    f"references sensitive HA path/data '{s}'", rel, node.lineno))
             host_match = URL_HOST.match(val)
