@@ -4,4 +4,4 @@ from .models import Finding, Report, Severity
 from .scanner import scan
 
 __all__ = ["Finding", "Report", "Severity", "scan"]
-__version__ = "0.4.0"
+__version__ = "0.4.1"

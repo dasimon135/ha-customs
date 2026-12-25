@@ -6,7 +6,7 @@
  * goes through esc() before it reaches innerHTML, and the only link taken from an attribute must point
  * to github.com.
  */
-const CUSTOMS_CARD_VERSION = "0.4.0";
+const CUSTOMS_CARD_VERSION = "0.4.1";
 
 const STRINGS = {
   en: {
