@@ -9,11 +9,11 @@ risk score with the evidence behind it.
 
 ## Status
 
-Early (v0.3). Implemented: manifest checks, AST-based code checks with import-alias resolution,
+Early (v0.4). Implemented: manifest checks, AST-based code checks with import-alias resolution,
 writes outside the integration folder, network host inventory, optional OSV dependency lookup,
 optional GitHub project-health signals, **diff between two versions**, **release zip against its tag**,
 **optional LLM review** (off by default), scoring, CLI, **versioned JSON and Markdown reports**, **a GitHub Action that audits each release**,
-**a Home Assistant integration** with reviews and a dashboard card.
+**a Home Assistant integration** with reviews, a dashboard card and a check of the installed files.
 
 ## Usage
 
