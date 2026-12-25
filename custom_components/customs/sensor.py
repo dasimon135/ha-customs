@@ -20,10 +20,12 @@ from .const import (
     CONF_THRESHOLD,
     DEFAULT_THRESHOLD,
     DOMAIN,
+    SIGNAL_INSTALLS,
     SIGNAL_REVIEWS,
     SIGNAL_UPDATES,
 )
 from .coordinator import InstalledCoordinator
+from .installs import InstallChecks
 from .reviews import Reviews
 from .updates import UpdateAuditor
 
@@ -48,6 +50,7 @@ async def async_setup_entry(
     installed = entry.runtime_data.installed
     auditor = entry.runtime_data.auditor
     reviews = entry.runtime_data.reviews
+    installs = entry.runtime_data.installs
     known: set[str] = set()
 
     @callback
@@ -57,7 +60,8 @@ async def async_setup_entry(
         if new := sorted(domains - known):
             known.update(new)
             async_add_entities(
-                entity for d in new for entity in (RiskScore(installed, reviews, d), UpdateRisk(installed, auditor, d))
+                entity for d in new
+                for entity in (RiskScore(installed, reviews, installs, d), UpdateRisk(installed, auditor, d))
             )
         registry = dr.async_get(hass)
         for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
@@ -75,8 +79,9 @@ class RiskScore(CoordinatorEntity[InstalledCoordinator], SensorEntity):
     _attr_state_class = SensorStateClass.MEASUREMENT
     _unrecorded_attributes = CARD_ATTRIBUTES
 
-    def __init__(self, coordinator: InstalledCoordinator, reviews: Reviews, domain: str) -> None:
+    def __init__(self, coordinator: InstalledCoordinator, reviews: Reviews, installs: InstallChecks, domain: str) -> None:
         super().__init__(coordinator)
+        self._installs = installs
         self._reviews = reviews
         self._domain = domain
         self._attr_unique_id = f"{domain}_risk_score"
@@ -84,7 +89,8 @@ class RiskScore(CoordinatorEntity[InstalledCoordinator], SensorEntity):
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
-        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_REVIEWS, self.async_write_ha_state))
+        for signal in (SIGNAL_REVIEWS, SIGNAL_INSTALLS):
+            self.async_on_remove(async_dispatcher_connect(self.hass, signal, self.async_write_ha_state))
 
     @property
     def _report(self) -> dict | None:
@@ -107,6 +113,7 @@ class RiskScore(CoordinatorEntity[InstalledCoordinator], SensorEntity):
         return {"level": report["level"], "findings": len(report["findings"]),
                 "coverage_complete": bool((report.get("coverage") or {}).get("complete")),
                 "review": logic.review_state(report, threshold, self._reviews.fingerprint(self._domain)),
+                "installed_files": self._installs.results.get(self._domain, {}).get("status", "not_checked"),
                 "integration": self._domain, "capabilities": list(report.get("capabilities") or [])}
 
 

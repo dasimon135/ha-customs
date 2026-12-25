@@ -37,6 +37,14 @@
               "reviewed": "Revue",
               "changed": "Modifiée depuis la revue"
             }
+          },
+          "installed_files": {
+            "name": "Fichiers installés",
+            "state": {
+              "not_checked": "Non vérifiés",
+              "as_audited": "Conformes à l'audit",
+              "different": "Différents de l'audit"
+            }
           }
         }
       },
@@ -49,6 +57,10 @@
     "risky_update": {
       "title": "Mise à jour risquée pour {name}",
       "description": "Mettre à jour {name} de {from_version} vers {to_version} donne un score de risque de {score}/100.\n\n{findings}\n\n{details}[Comparer {from_version} et {to_version} sur GitHub]({compare_url}). Un score aide à trier, il ne certifie rien. Lisez les notes de version avant de mettre à jour."
+    },
+    "install_differs": {
+      "title": "{name} n'est pas ce qui a été audité",
+      "description": "Les fichiers installés de {name} {version} diffèrent de ceux que Customs a audités :\n\n{files}\n\nSoit ils ont été modifiés sur ce système, soit le tag ou le fichier de la release a changé sur GitHub après l'audit. Si vous ne les avez pas modifiés, téléchargez à nouveau la version {version} depuis le Marketplace, puis lancez l'action customs.scan. Si la différence persiste, lisez ces fichiers avant de redémarrer Home Assistant."
     },
     "git_missing": {
       "title": "Customs ne peut pas auditer les mises à jour",

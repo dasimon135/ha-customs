@@ -41,6 +41,7 @@ from .const import (
     SIGNAL_UPDATES,
     UPDATE_PLATFORMS,
 )
+from .installs import InstallChecks
 
 _LOGGER = logging.getLogger(__name__)
 STARTUP_DELAY = 60  # seconds after Home Assistant has started: HACS publishes all its states at once
@@ -74,8 +75,8 @@ def _is_update(event_data: Any) -> bool:
 
 
 class UpdateAuditor:
-    def __init__(self, hass: HomeAssistant, entry, installed) -> None:
-        self.hass, self.entry, self.installed = hass, entry, installed
+    def __init__(self, hass: HomeAssistant, entry, installed, installs: InstallChecks) -> None:
+        self.hass, self.entry, self.installed, self.installs = hass, entry, installed, installs
         self.pending: dict[str, Pending] = {}  # by domain
         self._store: Store[dict] = Store(hass, 1, f"{DOMAIN}.audits")
         self._cache: dict[str, dict] = {}  # diff reports by Pending.key
@@ -138,6 +139,8 @@ class UpdateAuditor:
         repo = target[0] if target else logic.release_repo(attrs.get("release_url"))
         hits = logic.matching_domains(repo, self.installed.data.manifests) if repo else []
         installed, latest = attrs.get("installed_version"), attrs.get("latest_version")
+        if len(hits) == 1 and installed:
+            self.installs.async_follow(hits[0], repo, str(installed), bool(attrs.get("in_progress")))
         self.unmatched.pop(entity_id, None)
         if state is None or state.state != STATE_ON or not installed or not latest:
             self._forget(entity_id)  # installed or skipped
@@ -201,10 +204,14 @@ class UpdateAuditor:
             return
         finally:
             self._in_flight.discard(audited.key)
+        # Kept apart: they outlive the pending update, and are no part of the report.
+        files = report.pop("fingerprints", {}).get(domain)
         self._cache[audited.key] = report
         keep = {p.key for p in self.pending.values()} | {audited.key}
         # Saved at once, not delayed: changing an option reloads the entry, and the cache must survive it.
         await self._store.async_save({k: v for k, v in self._cache.items() if k in keep})
+        if files:
+            await self.installs.async_remember(domain, audited.repo, audited.latest, files)
         current = self.pending.get(domain)
         if current and current.key == audited.key:
             current.status, current.report, current.error = "audited", report, None

@@ -138,6 +138,12 @@ Settings > Devices & services.
   comparison of the two versions and one to the release notes. The threshold is an option, 15 by default (one HIGH
   finding, or three MEDIUM ones). The Repair goes away when the update is installed, skipped, or
   replaced by a newer release, which is then audited.
+- **Installed files**: an audit reads GitHub, and the install downloads from it again later. Once an
+  audited update is installed, and at every scan after that, the files that can run (Python, binaries,
+  scripts, JavaScript, the manifest) are compared with the ones the audit read. A file that changed or was
+  added raises a Repair that names it: a tag moved, a release file was replaced, or someone edited the
+  folder. The risk score sensor's `installed_files` attribute reads `as_audited`, `different`, or
+  `not_checked` when Customs did not audit that version.
 - **`customs.scan`**: rescans and returns the reports in report schema v1, the same contract as the
   command line, for every installed custom integration or for one `domain`. **`customs.report`**
   returns the reports of the last scan without scanning again.
@@ -162,6 +168,11 @@ What to know:
   its trace in the log; a folder the scanner cannot handle is reported as not analysed.
 - Audits remembered across restarts are dropped when ha-customs itself changes version, so new
   rules also reach the updates already pending.
+- The installed files check says that what was installed is what was audited, not that it is safe. It
+  covers the updates Customs audited before they were installed: not a first install, nor an update whose
+  audit failed. A missing file is only listed in the diagnostics, since GitHub's archive of a tag may
+  leave some out (`.gitattributes`). Data files and `__pycache__` are not compared: integrations and
+  Python write there. Code of your own deployed over an audited version is reported too: ignore that Repair.
 - Update audits clone from GitHub with `git`. Home Assistant OS and the container image ship it. On
   an install without git, a Repair says so and only the installed code is scored.
 - GitHub is called without a token (60 requests an hour). The options accept a read-only token,

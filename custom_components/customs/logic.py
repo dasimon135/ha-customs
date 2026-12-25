@@ -13,6 +13,7 @@ from ha_customs.capabilities import DESCRIPTIONS
 from ha_customs.coverage import gaps
 from ha_customs.diff import diff
 from ha_customs.health import github_fetcher
+from ha_customs.installed import compare
 from ha_customs.markdown import code, text
 from ha_customs.models import Finding, Report, Severity
 from ha_customs.scanner import find_integrations, scan
@@ -179,5 +180,23 @@ def failed_report(folder: Path, exc: Exception) -> dict:
 
 
 def audit_update(repo: str, installed: str, latest: str, token: str | None) -> dict:
-    """What updating from `installed` to `latest` brings. Blocking: run it in the executor."""
-    return diff(repo, installed, latest, github_fetch=github_fetcher(token)).to_dict()
+    """What updating from `installed` to `latest` brings, and the `fingerprints` of what it installs, which are
+    not part of the report. Blocking: run it in the executor."""
+    report = diff(repo, installed, latest, github_fetch=github_fetcher(token))
+    return report.to_dict() | {"fingerprints": report.fingerprints}
+
+
+def check_install(audited: dict[str, str], folder: Path) -> dict:
+    """An installed folder against the fingerprints its audit left. Blocking: run it in the executor."""
+    drift = compare(audited, folder)
+    return {"status": "as_audited" if drift.matches else "different", "modified": drift.modified,
+            "unexpected": drift.unexpected, "missing": drift.missing}
+
+
+def install_placeholders(result: dict, name: str) -> dict[str, str]:
+    """File names come from the installed code: shown as code spans, like everything else in a Repair."""
+    names = [*result["modified"], *result["unexpected"]]
+    lines = [f"- {code(n)}" for n in names[:5]]
+    if len(names) > 5:
+        lines.append(f"- +{len(names) - 5}")
+    return {"name": text(name, 80), "version": text(result["version"], 80), "files": "\n".join(lines)}
