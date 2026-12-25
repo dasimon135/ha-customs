@@ -30,7 +30,8 @@ pytest
 
 `--online` is opt-in. It sends package names and exact versions of `==`-pinned requirements to
 `api.osv.dev` in one request, nothing else. If the lookup fails it says so (`DEP000`); it never
-reports "no vulnerabilities" by default.
+reports "no vulnerabilities" by default. For `diff` and `update` it also asks `pypi.org`, by name, when the
+packages the new version adds were first published (`DIFF005`).
 
 `--github` calls `api.github.com` (about 8 requests per repository; set `GITHUB_TOKEN` to go past the
 60 an hour anonymous limit, the token is only sent to api.github.com) and `pypi.org` for the current
@@ -55,6 +56,7 @@ unexpected error, never 1, which means "above the threshold".
 | any rule above | a finding that did not exist in the old version | as above |
 | DIFF001 / DIFF003 | new dependency / dependency pin loosened | MEDIUM / LOW |
 | DIFF002 / DIFF004 | dependency version changed / removed | info only |
+| DIFF005 | new dependency whose package was first published on PyPI less than 30 days ago, or is not there (`--online`; always on in Home Assistant) | HIGH |
 | DIFF010 | a host the old version never named | LOW |
 | DIFF020 | `codeowners` changed | LOW |
 | DIFF030 | binary, script or archive added or changed (not analysed) | MEDIUM |
@@ -175,6 +177,9 @@ What to know:
   audit failed. A missing file is only listed in the diagnostics, since GitHub's archive of a tag may
   leave some out (`.gitattributes`). Data files and `__pycache__` are not compared: integrations and
   Python write there. Code of your own deployed over an audited version is reported too: ignore that Repair.
+- When an update adds a dependency, Customs asks `pypi.org`, by package name, when it was first published
+  (DIFF005). Home Assistant would download that package to install the update anyway. An author who
+  publishes a library of their own along with the update is flagged too: read what it is, then decide.
 - Update audits clone from GitHub with `git`. Home Assistant OS and the container image ship it. On
   an install without git, a Repair says so and only the installed code is scored.
 - GitHub is called without a token (60 requests an hour). The options accept a read-only token,
@@ -368,6 +373,8 @@ Names are resolved per file: import aliases (`import os as o`, `from subprocess 
 - Path checks only flag what is provably outside the integration (absolute, `..`, or climbing above
   the root from `__file__`). `hass.config.path()` is Home Assistant's own mechanism and is not flagged.
 - The host inventory covers URL literals only, not hosts assembled in code or fetched at runtime.
+- DIFF005 looks at the age of a package, not of its version: a new version of an old package, even one
+  published by someone who took it over, is not flagged.
 - OSV hits are reported at one fixed severity: the batch endpoint returns advisory ids, not severity.
 - Health describes how likely a problem is to go unnoticed, not whether there is one. Real
   compatibility with the current Home Assistant cannot be established statically: `HEALTH007` only
@@ -396,6 +403,6 @@ Cloned sources are only parsed with `ast`, never imported or executed.
 
 ## Principles
 
-- Read-only, minimal network (GitHub, registry, OSV; the LLM provider only with `--llm`).
+- Read-only, minimal network (GitHub, registry, OSV, PyPI; the LLM provider only with `--llm`).
 - Every finding carries a rule id, a location and a reason; authors must be able to contest it.
 - Zero runtime dependencies for the core library.

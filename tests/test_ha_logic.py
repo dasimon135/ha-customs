@@ -247,3 +247,23 @@ def test_review_state(score, stored, expected):
     report = _report(HIGH, score=score)
     fingerprint = {"same": logic.review_fingerprint(report), "other": "0" * 64, None: None}[stored]
     assert logic.review_state(report, 15, fingerprint) == expected
+
+
+def test_audit_asks_pypi_without_the_github_token(monkeypatch):
+    seen = {}
+
+    class Audited:
+        def __init__(self):
+            self.fingerprints = {}
+
+        def to_dict(self):
+            return {"score": 0}
+
+    def fake_diff(repo, installed, latest, **kwargs):
+        seen.update(kwargs)
+        return Audited()
+
+    monkeypatch.setattr(logic, "diff", fake_diff)
+    monkeypatch.setattr(logic, "github_fetcher", lambda token: f"fetcher({token})")
+    assert logic.audit_update("o/r", "v1", "v2", "secret") == {"score": 0, "fingerprints": {}}
+    assert seen == {"github_fetch": "fetcher(secret)", "pypi_fetch": "fetcher(None)"}

@@ -14,6 +14,9 @@ from .gittree import GitError
 from .models import Finding, Report
 from .scanner import scan
 
+ONLINE_DIFF_HELP = ("look up pinned requirements on osv.dev, and on pypi.org the age of the packages the new "
+                    "version adds (sends package names and versions only)")
+
 
 def main(argv: list[str] | None = None) -> int:
     """Exit 0 at or below the threshold, 1 above it, 2 when no verdict could be reached."""
@@ -45,7 +48,7 @@ def _run(argv: list[str] | None) -> int:
     d.add_argument("--fail-above", type=int, default=None, metavar="N",
                    help="exit with code 1 if the score of what is new is above N")
     d.add_argument("--online", action="store_true",
-                   help="look up pinned requirements on osv.dev (sends package names and versions only)")
+                   help=ONLINE_DIFF_HELP)
     d.add_argument("--no-release", action="store_true", help="do not compare release zips with their tags")
     u = sub.add_parser("update", help="what changes for users updating to a release (diff from the previous one)")
     u.add_argument("repo", help="OWNER/REPO on GitHub")
@@ -55,7 +58,7 @@ def _run(argv: list[str] | None) -> int:
     u.add_argument("--fail-above", type=int, default=None, metavar="N",
                    help="exit with code 1 if the score of what is new is above N")
     u.add_argument("--online", action="store_true",
-                   help="look up pinned requirements on osv.dev (sends package names and versions only)")
+                   help=ONLINE_DIFF_HELP)
     z = sub.add_parser("release", help="compare a release zip with its tag (zip_release repositories)")
     z.add_argument("repo", help="OWNER/REPO on GitHub")
     z.add_argument("tag")
