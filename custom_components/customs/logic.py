@@ -186,13 +186,17 @@ def failed_report(folder: Path, exc: Exception) -> dict:
     return report.to_dict()
 
 
-def audit_update(repo: str, installed: str, latest: str, token: str | None) -> dict:
+def audit_update(repo: str, installed: str, latest: str, token: str | None, folders: dict[str, Path]) -> dict:
     """What updating from `installed` to `latest` brings, and the `fingerprints` of what it installs, which are
     not part of the report. Blocking: run it in the executor.
 
+    `folders`, by domain, are what runs here: when they are not `installed` as GitHub serves it today, the
+    whole of `latest` is scored.
+
     PyPI is asked about the packages the update adds, without the GitHub token: Home Assistant would
     download them from there anyway."""
-    report = diff(repo, installed, latest, github_fetch=github_fetcher(token), pypi_fetch=github_fetcher(None))
+    report = diff(repo, installed, latest, github_fetch=github_fetcher(token), pypi_fetch=github_fetcher(None),
+                  installed=folders)
     return report.to_dict() | {"fingerprints": report.fingerprints}
 
 

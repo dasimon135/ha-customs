@@ -63,6 +63,7 @@ unexpected error, never 1, which means "above the threshold".
 | DIFF040 | new integration directory | MEDIUM |
 | DIFF050 | symlink, submodule or unextractable path: not audited | MEDIUM |
 | DIFF060 | a file holding existing risky calls was modified | LOW if HIGH or worse, else info |
+| DIFF070 | the installed folder is not the old version as it is published today: the whole new version is scored | info only |
 | DIFF031 / 032 / 033 | JavaScript changed / CI workflow changed / installs come from a release zip | info only |
 
 Versions are read with git plumbing (`ls-tree`, `cat-file`), never `git archive` or a checkout: a
@@ -73,6 +74,9 @@ repository cannot hide a file with `export-ignore`, and no filter runs.
   a GitHub repository compares both; a diff of a local directory cannot (`DIFF033` says so).
 - JavaScript is listed, not analysed.
 - A change that only alters the data reaching an existing risky call shows up as `DIFF060` at best.
+- The old version is read from the repository today, where a tag can be moved and a release file
+  replaced. The command line has only that; the Home Assistant integration compares it with the
+  installed folder first (`DIFF070`).
 
 ## What an update brings
 

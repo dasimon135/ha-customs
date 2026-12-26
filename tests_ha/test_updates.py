@@ -8,14 +8,23 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.customs.const import CONF_THRESHOLD, DOMAIN, RETRY_AFTER
 from custom_components.customs.updates import STARTUP_DELAY
 
-from .common import URL, issue, report, set_update, settle, started, write_integration
+from .common import (
+    URL,
+    folder,
+    issue,
+    report,
+    set_update,
+    settle,
+    started,
+    write_integration,
+)
 
 # Repair raised at the threshold, not below it
 
 
 async def test_risky_update_raises_a_repair(hass, audit, git):
     await started(hass)
-    audit.assert_called_once_with("owner/repo", "v1", "v2", None)
+    audit.assert_called_once_with("owner/repo", "v1", "v2", None, {"thing": folder(hass, "thing")})
     found = issue(hass)
     assert found is not None and found.learn_more_url == URL
     assert found.severity is ir.IssueSeverity.WARNING
@@ -103,7 +112,7 @@ async def test_superseded_update_is_audited_again(hass, audit, git):
     audit.return_value = report(30)
     set_update(hass, latest="v3", url="https://github.com/owner/repo/releases/tag/v3")
     await settle(hass)
-    audit.assert_called_with("owner/repo", "v1", "v3", None)
+    audit.assert_called_with("owner/repo", "v1", "v3", None, {"thing": folder(hass, "thing")})
     found = issue(hass)
     assert found.translation_placeholders["to_version"] == "v3"
     assert found.translation_placeholders["score"] == "30"
@@ -235,7 +244,7 @@ async def test_update_of_an_integration_with_linked_sub_integrations_is_audited(
     write_integration(hass, "thing/integrations/sub", b"")
     (root / "sub").symlink_to(root / "thing" / "integrations" / "sub", target_is_directory=True)
     entry = await started(hass)
-    audit.assert_called_once_with("owner/repo", "v1", "v2", None)
+    audit.assert_called_once_with("owner/repo", "v1", "v2", None, {"thing": folder(hass, "thing")})
     assert issue(hass) is not None
     assert sorted(entry.runtime_data.installed.data.reports) == ["thing"]
 

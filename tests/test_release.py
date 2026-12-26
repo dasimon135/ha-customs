@@ -297,3 +297,51 @@ def test_unpack_keeps_fingerprints_not_contents(tmp_path):
     # The content is on disk; memory holds one digest per file, whatever the archive weighs.
     assert shipped == {"a.py": hashlib.sha256(b"x = 1\n").hexdigest(), "www/c.js": hashlib.sha256(b"\0" * 1000).hexdigest()}
     assert (tmp_path / "www" / "c.js").read_bytes() == b"\0" * 1000 and problems == []
+
+
+# --- the version updated from is the installed folder: with zip_release, the old archive ---
+
+
+def installed_zip(tmp_path, files):
+    folder = tmp_path / "config" / "custom_components" / "demo"
+    folder.mkdir(parents=True)
+    for name, content in files.items():
+        (folder / name).write_text(content, encoding="utf-8", newline="")
+    return {"demo": folder}
+
+
+def test_installed_folder_is_compared_with_the_old_archive_not_its_tag(repo, tmp_path):
+    repo.release("v2")
+    shipped = HONEST | {"vendored.py": "x = 1\n"}
+    fetch, get = github({"v1": make_zip(shipped), "v2": make_zip(shipped)})
+    r = repo.diff(github_repo="o/r", github_fetch=fetch, fetch_asset=get, installed=installed_zip(tmp_path, shipped))
+    assert r.findings == []
+    # The tag alone, without the file only the archive ships, is what was installed here: the archive changed.
+    r = repo.diff(github_repo="o/r", github_fetch=fetch, fetch_asset=get,
+                  installed=installed_zip(tmp_path / "b", HONEST | {"vendored.py": "x = 2\n"}))
+    assert {"DIFF070", "ZIP001"} <= {f.rule_id for f in r.findings}
+
+
+def test_old_archive_replaced_by_the_payload_does_not_hide_it(repo, tmp_path):
+    repo.release("v2")
+    poisoned = make_zip(HONEST | {"__init__.py": INIT + "exec(input())\n"})
+    assert run_diff(repo, {"v1": poisoned, "v2": poisoned}).score == 0
+    fetch, get = github({"v1": poisoned, "v2": poisoned})
+    r = repo.diff(github_repo="o/r", github_fetch=fetch, fetch_asset=get, installed=installed_zip(tmp_path, HONEST))
+    assert {"DIFF070", "ZIP002", "CODE001"} <= {f.rule_id for f in r.findings} and r.score >= 30
+
+
+def test_old_archive_that_cannot_be_read_vouches_for_nothing(repo, tmp_path):
+    repo.release("v2")
+    fetch, get = github({"v2": make_zip(HONEST)})
+    r = repo.diff(github_repo="o/r", github_fetch=fetch, fetch_asset=get, installed=installed_zip(tmp_path, HONEST))
+    assert "DIFF070" in {f.rule_id for f in r.findings}
+
+
+def test_old_archive_is_downloaded_once(repo, tmp_path):
+    repo.release("v2")
+    fetch, get = github({"v1": make_zip(HONEST), "v2": make_zip(HONEST)})
+    asked = []
+    r = repo.diff(github_repo="o/r", github_fetch=fetch, fetch_asset=lambda url: asked.append(url) or get(url),
+                  installed=installed_zip(tmp_path, HONEST))
+    assert r.findings == [] and sorted(u.rsplit("/", 1)[1] for u in asked) == ["v1", "v2"]

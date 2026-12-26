@@ -18,7 +18,7 @@ from .capabilities import capabilities
 from .compare import WEB_SUFFIXES, is_binary, relative, subtract
 from .gittree import GitError, Tree, clone, materialize
 from .health import REPO_RE
-from .installed import fingerprints
+from .installed import compare, fingerprints
 from .models import Finding, Report, Severity, ordered
 from .rules import deps
 from .rules.manifest import requirement_list
@@ -228,13 +228,16 @@ def _nothing(dest: Path) -> Tree:
 
 def _release_findings(a: Tree, b: Tree, repo: str, ref_a: str | None, ref_b: str, work: Path,
                       fetch: health.Fetcher | None, fetch_asset: release.Downloader | None,
+                      old: list[Finding] | None = None,
                       ) -> tuple[list[Finding], list[Finding], list[Finding]] | None:
     """What the new release archive adds beyond its tag, minus what the old one already did; then all the
-    findings of each archive. None when the new version does not install from an archive."""
+    findings of each archive. None when the new version does not install from an archive. `old`: the
+    findings of the old archive, when it was already read."""
     if not release.hacs_settings(b).get("zip_release"):
         return None
     new = release.audit(b, repo, ref_b, work / "release-b", fetch, fetch_asset)
-    old = release.audit(a, repo, ref_a, work / "release-a", fetch, fetch_asset) if ref_a else []
+    if old is None:
+        old = release.audit(a, repo, ref_a, work / "release-a", fetch, fetch_asset) if ref_a else []
     added, _ = subtract(old, new)
     # "Not audited" is never old news.
     return added + [f for f in new if f.rule_id == "ZIP000" and f not in added], new, old
@@ -250,6 +253,18 @@ def _fingerprints(root: Path) -> dict[str, dict[str, str]]:
     return out
 
 
+def _not_installed(expected: dict[str, dict[str, str]], installed: dict[str, Path]) -> list[str]:
+    """What runs in the installed folders that the version they are said to hold does not account for."""
+    out: list[str] = []
+    for domain, folder in sorted(installed.items()):
+        if domain not in expected:
+            out.append(f"{domain}/")
+            continue
+        drift = compare(expected[domain], folder)
+        out += [f"{domain}/{name}" for name in (*drift.modified, *drift.unexpected)]
+    return out
+
+
 def diff(
     target: str,
     ref_a: str | None,
@@ -262,6 +277,7 @@ def diff(
     fetch_asset: release.Downloader | None = None,
     reviewer: llm.Reviewer | None = None,
     pypi_fetch: deps.PyPIFetcher | None = None,
+    installed: dict[str, Path] | None = None,
 ) -> DiffReport:
     """`target` is a local git repository, or OWNER/REPO on GitHub (cloned bare into a temp directory).
 
@@ -269,6 +285,10 @@ def diff(
     archives of both refs are compared with their tags. `ref_a` None is a first release: everything is new.
 
     `online` asks OSV and PyPI; `pypi_fetch` alone asks PyPI only, about the packages the new version adds.
+
+    `installed` maps a domain to the folder that runs here. `ref_a` is read from the repository today, and a
+    tag can be moved, an asset replaced: when a folder is not what `ref_a` installs now, nothing vouches for
+    the starting point, and the whole of `ref_b` is scored as for a first release (DIFF070).
     """
     with tempfile.TemporaryDirectory(prefix="ha-customs-", ignore_cleanup_errors=True) as tmp:
         work = Path(tmp)
@@ -282,16 +302,27 @@ def diff(
         # Both sides use the same directory name so that a repo-root integration keeps one identity.
         a = materialize(repo, ref_a, work / "a" / "repo") if ref_a else _nothing(work / "a" / "repo")
         b = materialize(repo, ref_b, work / "b" / "repo")
+        base, old_zip, moved = ref_a, None, []
+        if installed and ref_a:
+            if audit_release and github_repo and release.hacs_settings(a).get("zip_release"):
+                old_zip = release.audit(a, github_repo, ref_a, work / "release-a", github_fetch, fetch_asset)
+                unread = any(f.rule_id == "ZIP000" for f in old_zip)
+                expected = {} if unread else _fingerprints(work / "release-a" / "zip")
+            else:
+                expected = _fingerprints(a.root)
+            moved = _not_installed(expected, installed)
+            if moved:
+                base, old_zip, a = None, None, _nothing(work / "nothing" / "repo")
         if online and pypi_fetch is None:
             pypi_fetch = health.github_fetcher(None)
-        report = diff_trees(a, b, online=online, osv_fetch=osv_fetch, pypi_fetch=pypi_fetch if ref_a else None)
-        if not ref_a:
+        report = diff_trees(a, b, online=online, osv_fetch=osv_fetch, pypi_fetch=pypi_fetch if base else None)
+        if not base:
             # Against nothing, every dependency, host and directory is "new": that is a scan, not news.
             report.findings = [f for f in report.findings if f.rule_id not in CHANGE_ONLY]
         if not release.hacs_settings(b).get("zip_release"):
             report.fingerprints = _fingerprints(b.root)
         if audit_release and github_repo:
-            zips = _release_findings(a, b, github_repo, ref_a, ref_b, work, github_fetch, fetch_asset)
+            zips = _release_findings(a, b, github_repo, base, ref_b, work, github_fetch, fetch_asset, old_zip)
             if zips is not None:
                 found, in_new_zip, in_old_zip = zips
                 # What runs is the archive: what only it can do counts for its version.
@@ -304,6 +335,12 @@ def diff(
                     report.release_audited = True
                     report.fingerprints = _fingerprints(work / "release-b" / "zip")
                 report.findings += found
+        if moved:
+            names = ", ".join(moved[:3]) + (f", +{len(moved) - 3}" if len(moved) > 3 else "")
+            report.findings.append(Finding(
+                "DIFF070", Severity.INFO,
+                f"the installed folder is not {ref_a} as it is published today ({names}): "
+                f"the whole of {ref_b} is scored, not only what changed"))
         if reviewer:
             docs, left_out = llm.diff_documents(a, b, report.changed_files, report.findings, work / "release-b" / "zip")
             reviewer.review(report, docs, left_out)

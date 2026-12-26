@@ -247,3 +247,61 @@ def test_git_call_that_hangs_becomes_a_git_error(monkeypatch):
 
 def test_git_call_that_finishes_returns_its_output():
     assert gittree.git(None, "--version").startswith(b"git version")
+
+
+# --- the version updated from is the installed folder, not what its tag says today ---
+
+CLEAN = "x = 1\n"
+
+
+def installed_folder(tmp_path, files):
+    folder = tmp_path / "config" / "custom_components" / "demo"
+    folder.mkdir(parents=True)
+    for name, content in ({"manifest.json": json.dumps(MANIFEST)} | files).items():
+        (folder / name).write_text(content, encoding="utf-8", newline="")
+    return {"demo": folder}
+
+
+def test_old_tag_moved_onto_the_payload_does_not_hide_it(repo, tmp_path):
+    # v1 was clean when it was installed; its tag now holds what v2 brings.
+    repo.release("v2")
+    assert repo.diff().score == 0
+    r = repo.diff(installed=installed_folder(tmp_path, {"__init__.py": CLEAN}))
+    assert {"CODE010", "DIFF070"} <= ids(r) and r.score == r.score_after == 15
+    assert r.ref_a == "v1" and r.score_before == 0
+    assert BASE + "__init__.py" in r.changed_files["added"]
+
+
+def test_installed_folder_that_is_the_old_tag_is_a_plain_diff(repo, tmp_path):
+    repo.release("v2", {BASE + "more.py": CLEAN})
+    here = installed_folder(tmp_path, {"__init__.py": "import os\r\n\r\ndef f():\r\n    os.system('ls')\r\n"})
+    r = repo.diff(installed=here)
+    assert r.findings == [] and r.score_before == 15
+
+
+def test_file_missing_from_the_installed_folder_runs_nothing(repo, tmp_path):
+    repo.release("v2", {BASE + "more.py": CLEAN})
+    repo.release("v3")
+    here = installed_folder(tmp_path, {"__init__.py": "import os\n\ndef f():\n    os.system('ls')\n"})
+    assert "DIFF070" not in ids(repo.diff("v2", "v3", installed=here))
+
+
+def test_file_the_old_tag_never_had_scores_the_update_in_full(repo, tmp_path):
+    repo.release("v2")
+    here = installed_folder(tmp_path, {"__init__.py": "import os\n\ndef f():\n    os.system('ls')\n", "extra.py": CLEAN})
+    r = repo.diff(installed=here)
+    assert "DIFF070" in ids(r) and r.score == 15
+    assert "extra.py" in next(f for f in r.findings if f.rule_id == "DIFF070").message
+
+
+def test_folder_the_old_tag_does_not_hold_scores_the_update_in_full(repo, tmp_path):
+    repo.release("v2")
+    here = installed_folder(tmp_path, {"__init__.py": "import os\n\ndef f():\n    os.system('ls')\n"})
+    r = repo.diff(installed={"other": here["demo"]})
+    assert "DIFF070" in ids(r) and r.score == 15
+
+
+def test_full_score_brings_no_change_only_rule(repo, tmp_path):
+    repo.release("v2", manifest={"requirements": ["foo==1.0", "bar==2.0"]})
+    r = repo.diff(installed=installed_folder(tmp_path, {"__init__.py": CLEAN}))
+    assert "DIFF070" in ids(r) and "DIFF001" not in ids(r)
