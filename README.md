@@ -186,6 +186,7 @@ What to know:
   which is only sent to api.github.com. The integration never reads the token HACS holds.
 - Only integrations are audited. HACS also updates cards and themes, which are JavaScript, and
   ha-customs analyses Python: auditing them would suggest a safety it does not provide.
+  For cards, see [Barkley](#similar-projects).
 - An update is matched to an installed folder through the GitHub URL in its manifest
   (`issue_tracker` or `documentation`). An update that matches several folders is shown as
   `not_audited` on each; one that matches none has no sensor, and is listed in the diagnostics
@@ -385,6 +386,23 @@ Names are resolved per file: import aliases (`import os as o`, `from subprocess 
 - Rules were calibrated on a 36-repository corpus (`calibration/`) containing **no known-malicious
   integration**. False positives are measured; detection is only exercised on hand-written samples
   (`tests/malicious_samples.py`).
+
+## Similar projects
+
+[Barkley](https://github.com/ha-barkley/ha-barkley) came before this project and covers more ground. It
+runs as a Home Assistant app or a standalone container. Described here from its documentation, as of
+version 0.15.1:
+
+- **Choose Barkley** to check dashboard cards, which ha-customs does not analyse, to search the
+  Marketplace and check a project before its first install, or to have the dependencies of what you
+  installed checked every day against newly published vulnerabilities.
+- **Choose Customs** if you want an integration rather than an app: scores as sensors, Repairs for risky
+  updates, and a check that the installed files are the ones that were audited. Barkley has no access
+  to the configuration folder, by design, so it does not make that last check.
+
+Both compare an update with the version you run, and they can be used side by side. They do not rate the
+same thing: Customs scores what the code can do, while Barkley lists that without scoring it, and rates signs of
+malice and exposure. Neither replaces reading the code.
 
 ## Calibration
 
