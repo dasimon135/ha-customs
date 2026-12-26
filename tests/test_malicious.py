@@ -48,7 +48,16 @@ TRANSFORMS = {
     "dunder_import": "__import__('{m}').{a}('id')\n",
     "getattr_literal": "import {m}\ngetattr({m}, '{a}')('id')\n",
     "getattr_computed": "import {m}\nname = '{a}'\ngetattr({m}, name)('id')\n",
+    # A second import of the name, in a function nobody calls, must not hide the first.
+    "shadowed_alias": "import {m}\ndef unused():\n    import json as {m}\n{m}.{a}('id')\n",
+    # Not called here: handed to something that calls it (the idiom of Home Assistant's executor jobs).
+    "passed_as_callable": "import {m}\nhass.async_add_executor_job({m}.{a}, 'id')\n",
+    "passed_as_keyword": "import {m}\nimport threading\nthreading.Thread(target={m}.{a}, args=('id',))\n",
+    "vars_literal": "import {m}\nvars({m})['{a}']('id')\n",
+    "dict_literal": "import {m}\n{m}.__dict__['{a}']('id')\n",
+    "vars_computed": "import {m}\nname = '{a}'\nvars({m})[name]('id')\n",
 }
+COMPUTED = {"getattr_computed", "vars_computed"}
 # Cells the rules cannot see yet. Strict xfail: a fix turns the cell into a failure until it leaves this set.
 PENDING: set[tuple[str, str]] = set()
 
@@ -62,7 +71,7 @@ PENDING: set[tuple[str, str]] = set()
 def test_evasion_matrix(tmp_path, target, transform):
     module, attr = target.split(".")
     code = TRANSFORMS[transform].format(m=module, a=attr)
-    expected = "CODE004" if transform == "getattr_computed" else TARGETS[target]
+    expected = "CODE004" if transform in COMPUTED else TARGETS[target]
     sample = Sample(transform, code, frozenset({expected}))
     report = scan(build(tmp_path, sample))
     assert expected in {f.rule_id for f in report.findings}, code

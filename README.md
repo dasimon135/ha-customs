@@ -228,7 +228,7 @@ and reports only discrepancies the new archive adds.
 | any code rule | found only in the zip's version of the code | as that rule |
 | ZIP005 | host named only in the zip | LOW |
 | ZIP006 | symlink, unsafe or duplicate entry in the zip | MEDIUM |
-| ZIP000 | the zip could not be audited: missing asset or bad archive (MEDIUM), lookup failed (info) | |
+| ZIP000 | the zip could not be audited: over a size limit (HIGH), missing asset or bad archive (MEDIUM), lookup failed (info) | |
 | ZIP003 / ZIP004 / ZIP007 | tag files absent from the zip / only the version was set / no `zip_release` | info only |
 
 Line endings and JSON layout are ignored. The archive is never `extractall`ed, is size-bounded, and is
@@ -332,9 +332,9 @@ GitHub mention or an issue reference to the page. Checked against GitHub's own r
 | MAN010 | requirement installed from a URL or VCS instead of PyPI | yes |
 | MAN011 / MAN012 | requirement with no version constraint / with a range (`>=`) | LOW / info only |
 | MAN020-022 | no codeowners, no documentation, no `iot_class` | LOW |
-| CODE000 / CODE099 | file does not parse (too deeply nested included) / not read: a link leaving the integration, not a regular file, over 64 MB | MEDIUM |
+| CODE000 / CODE099 | file does not parse (too deeply nested included) / not read: a link leaving the integration, not a regular file, an encoding Python cannot decode (MEDIUM), over 64 MB (HIGH) | yes |
 | CODE001-003 | `eval`/`exec`, `runpy`, `compile`, `__import__`, `importlib` loading a module from a file | yes |
-| CODE004 | an attribute of `os`, `subprocess`, `builtins`, `ctypes`, `importlib`... looked up by a computed name | MEDIUM |
+| CODE004 | an attribute of `os`, `subprocess`, `builtins`, `ctypes`, `importlib`... looked up by a computed name (`getattr`, `vars(m)[...]`, `m.__dict__[...]`) | MEDIUM |
 | CODE010, CODE011 | `os.system`/`popen`/`exec*`/`spawn*`/`posix_spawn*`, `pty.spawn`; `subprocess` (incl. `asyncio`) | yes |
 | CODE020 | `pickle` / `marshal` loads | HIGH |
 | CODE030 | references `secrets.yaml`, `.storage/auth`, `core.config_entries`, the Supervisor token, Nabu Casa's `.cloud` login | HIGH |
@@ -346,6 +346,7 @@ GitHub mention or an issue reference to the page. Checked against GitHub's own r
 | CODE080 | installs a package at runtime (`install_package`, `pip`) | HIGH |
 | CODE090 | serves files or JavaScript to the browser (static paths, `add_extra_js_url`, a custom panel) | info only |
 | CODE100 | invisible Unicode characters that reorder the displayed code (bidirectional controls, "Trojan Source"), once per file | MEDIUM |
+| CODE101 | a declared source encoding (`# coding:`) under which the ASCII text of the file means something else, such as a line break hidden in a comment. The rules read the file as Python decodes it | HIGH |
 | CODE050 / CODE051 | writes / deletes a path provably outside the integration folder | yes |
 | NET001 / NET002 | URL with a public raw IP / plain HTTP to a public host | yes |
 | NET010 | public host named in a URL literal (the host inventory, `hosts` in the report) | info only |
@@ -371,6 +372,9 @@ Names are resolved per file: import aliases (`import os as o`, `from subprocess 
   `import_module` are followed only with a literal name (a computed name on a dangerous module is
   CODE004). Resolution is not flow-sensitive: a name bound to `os.system` anywhere in a file is read
   as `os.system` everywhere in it, and a name re-bound after its import is still read as the import.
+  A dangerous callable is seen where it is called or handed to a call as an argument
+  (`hass.async_add_executor_job(os.system, cmd)`), not when it travels through a list, a dict or an
+  attribute first.
 - Path checks only flag what is provably outside the integration (absolute, `..`, or climbing above
   the root from `__file__`). `hass.config.path()` is Home Assistant's own mechanism and is not flagged.
 - The host inventory covers URL literals only, not hosts assembled in code or fetched at runtime.

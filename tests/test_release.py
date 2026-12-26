@@ -131,6 +131,31 @@ def test_oversized_archive_is_refused(repo, tmp_path, monkeypatch):
     monkeypatch.setattr(release, "MAX_UNPACKED", 10)
     found = audit(repo, tmp_path, make_zip(HONEST))
     assert [f.rule_id for f in found] == ["ZIP000"] and "limit" in found[0].message
+    # What Home Assistant will run was not read: on its own, that reaches the default Repair threshold.
+    assert found[0].severity == Severity.HIGH
+
+
+def test_archive_with_too_many_entries_is_refused(repo, tmp_path, monkeypatch):
+    monkeypatch.setattr(release, "MAX_ENTRIES", 1)
+    found = audit(repo, tmp_path, make_zip(HONEST))
+    assert [(f.rule_id, f.severity) for f in found] == [("ZIP000", Severity.HIGH)]
+
+
+def test_asset_over_the_download_limit_is_refused(repo, tmp_path, monkeypatch):
+    class Response(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(release, "MAX_DOWNLOAD", 10)
+    monkeypatch.setattr(release.urllib.request, "urlopen", lambda request, timeout: Response(make_zip(HONEST)))
+    tree = materialize(repo.path, "v1", tmp_path / "t" / "repo")
+    fetch, _ = github({"v1": b""})
+    found = release.audit(tree, "o/r", "v1", tmp_path / "w", fetch, None)
+    # Not a lookup that failed and may work next time: the publisher chose this size.
+    assert [(f.rule_id, f.severity) for f in found] == [("ZIP000", Severity.HIGH)] and "limit" in found[0].message
 
 
 def test_missing_asset_and_network_failure(repo, tmp_path):

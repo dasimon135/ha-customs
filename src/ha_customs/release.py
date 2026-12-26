@@ -35,6 +35,11 @@ DOC_SUFFIXES = (".md", ".txt", "license", ".ds_store")
 Downloader = Callable[[str], bytes]
 
 
+class TooLarge(OSError):
+    """The archive is over an audit limit. Its publisher chose that size, unlike a lookup that failed: what
+    Home Assistant would install was not read, and it weighs as much as what it may hold."""
+
+
 def download(url: str) -> bytes:
     parts = urllib.parse.urlsplit(url)
     if parts.scheme != "https" or parts.hostname != "github.com":
@@ -44,7 +49,7 @@ def download(url: str) -> bytes:
     with urllib.request.urlopen(request, timeout=60) as resp:
         data = resp.read(MAX_DOWNLOAD + 1)
     if len(data) > MAX_DOWNLOAD:
-        raise OSError("release asset is larger than the audit limit")
+        raise TooLarge("release asset is larger than the audit limit")
     return data
 
 
@@ -71,7 +76,7 @@ def unpack(data: bytes, dest: Path) -> tuple[dict[str, str], list[Finding]]:
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         infos = archive.infolist()
         if len(infos) > MAX_ENTRIES:
-            raise OSError(f"release zip has more than {MAX_ENTRIES} entries")
+            raise TooLarge(f"release zip has more than {MAX_ENTRIES} entries")
         total = 0
         seen: set[str] = set()
         for info in infos:
@@ -93,7 +98,7 @@ def unpack(data: bytes, dest: Path) -> tuple[dict[str, str], list[Finding]]:
                 blob = handle.read(MAX_UNPACKED - total + 1)  # declared sizes are not trusted
             total += len(blob)
             if total > MAX_UNPACKED:
-                raise OSError("release zip unpacks to more than the audit limit")
+                raise TooLarge("release zip unpacks to more than the audit limit")
             try:
                 target = dest / name
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -169,6 +174,8 @@ def compare(tree: Tree, data: bytes, work: Path) -> list[Finding]:
     dest.mkdir(parents=True)
     try:
         shipped, out = unpack(data, dest)
+    except TooLarge as exc:
+        return [Finding("ZIP000", Severity.HIGH, f"the release zip was not audited: {exc}")]
     # zlib.error / EOFError: a member's compressed stream is corrupt, which the central directory cannot show.
     except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError, zlib.error, EOFError) as exc:
         return [Finding("ZIP000", Severity.MEDIUM, f"the release zip could not be audited: {exc}")]
@@ -260,6 +267,8 @@ def audit(
             return [Finding("ZIP000", Severity.MEDIUM,
                             f"zip_release is set but release {tag} has no asset named {filename}")]
         data = (fetch_asset or download)(assets[filename])
+    except TooLarge as exc:
+        return [Finding("ZIP000", Severity.HIGH, f"the release zip was not audited: {exc}")]
     except (OSError, ValueError) as exc:
         # Never silent: an archive that was not read must not look like a matching one.
         return [Finding("ZIP000", Severity.INFO, f"release lookup failed, the zip was not audited: {exc}")]
