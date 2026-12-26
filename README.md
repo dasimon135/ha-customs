@@ -9,7 +9,14 @@ risk score with the evidence behind it.
 
 ## Status
 
-Early (v0.5). Implemented: manifest checks, AST-based code checks with import-alias resolution,
+**Maintenance mode** since December 2026. Bugs, false positives and breakage with new Home Assistant
+versions still get fixed, and reports are welcome. No new rules or features are planned unless users ask for them.
+
+If you want a single tool that covers the most ground, dashboard cards included, start with
+[Barkley](https://github.com/ha-barkley/ha-barkley). [Similar projects](#similar-projects) says when
+Customs is still the better fit.
+
+Implemented (v0.5): manifest checks, AST-based code checks with import-alias resolution,
 writes outside the integration folder, network host inventory, optional OSV dependency lookup, age of added PyPI packages,
 optional GitHub project-health signals, **diff between two versions**, **release zip against its tag**,
 **optional LLM review** (off by default), scoring, CLI, **versioned JSON and Markdown reports**, **a GitHub Action that audits each release**,
