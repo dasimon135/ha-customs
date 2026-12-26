@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import io
 import ipaddress
 import re
+import tokenize
 from dataclasses import replace
 from pathlib import Path
 
@@ -53,6 +55,15 @@ DECODERS = {"base64.b64decode", "base64.b32decode", "base64.a85decode", "base64.
 # A dangerous module whose attribute is looked up by a computed name: what is called cannot be read (CODE004).
 SENSITIVE_MODULES = {"os", "subprocess", "builtins", "ctypes", "importlib", "pty", "runpy", "marshal", "pickle"}
 SUBPROCESS_PREFIX = "subprocess."
+# A dangerous callable handed to something that calls it (an executor job, a thread, map): the same rule as
+# calling it. By exact name: `subprocess.PIPE` is an argument too. A bare `compile` is too often a local name.
+PASSED_CALLABLES: dict[str, tuple[str, Severity]] = {
+    **{name: rule for name, rule in DANGEROUS_CALLS.items() if name != "compile"},
+    **{f"subprocess.{fn}": ("CODE011", Severity.MEDIUM) for fn in (
+        "run", "Popen", "call", "check_call", "check_output", "getoutput", "getstatusoutput")},
+    "asyncio.create_subprocess_exec": ("CODE011", Severity.MEDIUM),
+    "asyncio.create_subprocess_shell": ("CODE011", Severity.HIGH),
+}
 # asyncio's process API spawns the same way; the shell variant takes a single command string.
 ASYNCIO_PROCESS = {"asyncio.create_subprocess_exec": False, "asyncio.create_subprocess_shell": True}
 # Specific files only: a bare ".storage" is the normal Store location (HACS itself uses it).
@@ -111,6 +122,22 @@ def _dangerous(name: str | None) -> bool:
                            or name in ASYNCIO_PROCESS)
 
 
+def _notable(name: str) -> bool:
+    """A name some rule reads. Of two imports bound to one name, this is the reading that is kept."""
+    return (_dangerous(name) or name.split(".")[0] in SENSITIVE_MODULES or name in DECODERS or name in NET_CALLS
+            or name.startswith(NET_MODULES) or name in WRITE_FUNCS or name in DESTRUCTIVE_FUNCS)
+
+
+def _namespace(node: ast.AST) -> ast.AST | None:
+    """`x` for `vars(x)` and `x.__dict__`: a subscript on it is an attribute lookup written another way."""
+    if isinstance(node, ast.Attribute) and node.attr == "__dict__":
+        return node.value
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "vars" \
+            and len(node.args) == 1 and not node.keywords:
+        return node.args[0]
+    return None
+
+
 class _Names:
     """What the names of one file stand for: imports, `import *`, and rebindings of a dangerous callable.
 
@@ -119,20 +146,22 @@ class _Names:
     """
 
     def __init__(self, tree: ast.AST) -> None:
-        self.aliases: dict[str, str] = {}
+        # Every binding of a name, not the last one: a second import of the same name, in a function nobody
+        # calls, would otherwise hide the first.
+        self.aliases: dict[str, list[str]] = {}
         self.wildcards: list[str] = []  # modules imported with `from M import *`
         assigns: list[ast.Assign] = []
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for a in node.names:
                     # `import os.path` binds `os`; `import os.path as p` binds `p` to os.path.
-                    self.aliases[a.asname or a.name.split(".")[0]] = a.name if a.asname else a.name.split(".")[0]
+                    self._bind(a.asname or a.name.split(".")[0], a.name if a.asname else a.name.split(".")[0])
             elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
                 for a in node.names:
                     if a.name == "*":
                         self.wildcards.append(node.module)
                     else:
-                        self.aliases[a.asname or a.name] = f"{node.module}.{a.name}"
+                        self._bind(a.asname or a.name, f"{node.module}.{a.name}")
             elif isinstance(node, ast.Assign) and isinstance(node.value, (ast.Name, ast.Attribute, ast.Call)):
                 assigns.append(node)
         # `run = os.system`: only a dangerous target becomes an alias, so ordinary code reads as before.
@@ -141,14 +170,20 @@ class _Names:
             if _dangerous(target):
                 for t in node.targets:
                     if isinstance(t, ast.Name):
-                        self.aliases[t.id] = target
+                        self._bind(t.id, target)
+
+    def _bind(self, name: str, target: str) -> None:
+        bound = self.aliases.setdefault(name, [])
+        if target not in bound:
+            bound.append(target)
 
     def resolve(self, name: str | None) -> str | None:
         if not name:
             return name
         head, _, rest = name.partition(".")
         if head in self.aliases:
-            name = self.aliases[head] + ("." + rest if rest else "")
+            readings = [target + ("." + rest if rest else "") for target in self.aliases[head]]
+            name = next((r for r in readings if _notable(r)), readings[-1])
         elif not rest and not _dangerous(name):
             # A bare name no import binds may come from `from M import *`.
             name = next((f"{m}.{name}" for m in self.wildcards if _dangerous(f"{m}.{name}")), name)
@@ -185,6 +220,10 @@ class _Names:
                     return self.resolve(".".join([value, *reversed(parts)]))
                 parts.append(value)
                 node = node.args[0]
+                continue
+            if isinstance(node, ast.Subscript) and _literal(node.slice) and (owner := _namespace(node.value)) is not None:
+                parts.append(node.slice.value)
+                node = owner
                 continue
             break
         if isinstance(node, ast.Name):
@@ -413,10 +452,31 @@ def _check_bidi(source: str, rel: str) -> list[Finding]:
                     "the code may not read as it runs", rel, lines[0][0], snippet)]
 
 
-def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
+def _decode(raw: bytes) -> tuple[str, str]:
+    """The text Python compiles from `raw` and the encoding it is declared in (PEP 263: a BOM, or a
+    `coding:` comment in the first two lines). Raises as Python does on a codec it does not know."""
+    encoding, _ = tokenize.detect_encoding(io.BytesIO(raw).readline)
+    return raw.decode(encoding), encoding
+
+
+def _check_encoding(raw: bytes, encoding: str, rel: str) -> list[Finding]:
+    """CODE101: a declared codec under which plain ASCII means something else (`raw_unicode_escape` turns
+    an escape inside a comment into a line break, `utf-7` decodes `+...-`). The rules read the decoded text,
+    as Python does; a person reading the file or its diff does not."""
+    if encoding in ("utf-8", "utf-8-sig"):
+        return []
+    plain = raw.translate(None, bytes(range(128, 256)))
+    if plain.decode(encoding, "replace") == plain.decode("ascii"):
+        return []
+    return [Finding("CODE101", Severity.HIGH, f"declared source encoding '{encoding}' changes what the ASCII text "
+                    "of the file means: the code does not read as it runs", rel, 1, encoding)]
+
+
+def _check_source(source: str, rel: str, depth: int = 0, raw: bytes | None = None) -> list[Finding]:
+    """`raw`, when given, is what gets parsed: Python decodes it itself, so the tree is the one it compiles."""
     bidi = _check_bidi(source, rel)  # on the text: the parser drops comments, where the trick usually hides
     try:
-        tree = ast.parse(source)
+        tree = ast.parse(source if raw is None else raw)
     except (SyntaxError, ValueError, RecursionError, MemoryError) as exc:
         # Python cannot compile it either, but the audit must say it did not read it.
         why, line = _unparsable(exc)
@@ -437,6 +497,16 @@ def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
     for node in ast.walk(tree):
         spans.append((len(out), node))
         if isinstance(node, ast.Call):
+            for arg in [*node.args, *(kw.value for kw in node.keywords)]:
+                if not isinstance(arg, (ast.Name, ast.Attribute, ast.Subscript, ast.Call)):
+                    continue
+                if isinstance(arg, ast.Call) and not names._dynamic(arg):
+                    continue  # the result of a call, not a callable: that call is read on its own
+                passed = names.call_name(arg)
+                if passed in PASSED_CALLABLES:
+                    rule_id, sev = PASSED_CALLABLES[passed]
+                    out.append(Finding(rule_id, sev, f"passes {passed} as a callable", rel, node.lineno))
+                    has_exec = has_exec or passed in ("eval", "exec")
             name = names.call_name(node.func)
             if not name:
                 continue
@@ -475,6 +545,12 @@ def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
                 out.append(Finding("CODE004", Severity.MEDIUM,
                                    f"looks up an attribute of {module} by a computed name: what runs cannot be read",
                                    rel, node.lineno))
+        elif (isinstance(node, ast.Subscript) and not _literal(node.slice)
+              and (owner := _namespace(node.value)) is not None
+              and (module := names.call_name(owner)) in SENSITIVE_MODULES):
+            out.append(Finding("CODE004", Severity.MEDIUM,
+                               f"looks up an attribute of {module} by a computed name: what runs cannot be read",
+                               rel, node.lineno))
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
             val = node.value
             # An "oauth_provider" is an integration's own, not Home Assistant's "auth_provider".
@@ -507,17 +583,18 @@ def _check_source(source: str, rel: str, depth: int = 0) -> list[Finding]:
     return bidi + out
 
 
-def _unreadable(py: Path, root: Path) -> str | None:
+def _unreadable(py: Path, root: Path) -> tuple[str, Severity] | None:
     """Why `py` is not read, if it is not: a link must not make the audit read (or hang on) a file of this
-    machine, and the size of what is read into memory is bounded."""
+    machine, and the size of what is read into memory is bounded. Python runs a file of any size: one that
+    was skipped for its size weighs as much as what it may hold."""
     real = py.resolve()
     if not real.is_relative_to(root):
-        return "links outside the integration folder: not read"
+        return "links outside the integration folder: not read", Severity.MEDIUM
     if not real.is_file():
-        return "not a regular file: not read"
+        return "not a regular file: not read", Severity.MEDIUM
     size = real.stat().st_size
     if size > MAX_SOURCE_BYTES:
-        return f"too large to analyse ({size} bytes): not read"
+        return f"too large to analyse ({size} bytes): not read", Severity.HIGH
     return None
 
 
@@ -534,12 +611,15 @@ def check(integration_dir: Path) -> list[Finding]:
     root = integration_dir.resolve()
     for py in sorted(integration_dir.rglob("*.py")):
         try:
-            if why := _unreadable(py, root):
-                out.append(Finding("CODE099", Severity.MEDIUM, why, str(py)))
+            if unread := _unreadable(py, root):
+                out.append(Finding("CODE099", unread[1], unread[0], str(py)))
                 continue
-            source = py.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as exc:
+            raw = py.read_bytes()
+            source, encoding = _decode(raw)
+        # SyntaxError / LookupError: a codec Python does not know, or one that is not a text encoding.
+        except (OSError, SyntaxError, LookupError, ValueError) as exc:
             out.append(Finding("CODE099", Severity.MEDIUM, f"cannot read file: {exc}", str(py)))
             continue
-        out.extend(_check_source(source, str(py), len(py.relative_to(integration_dir).parts) - 1))
+        out.extend(_check_encoding(raw, encoding, str(py)))
+        out.extend(_check_source(source, str(py), len(py.relative_to(integration_dir).parts) - 1, raw))
     return out

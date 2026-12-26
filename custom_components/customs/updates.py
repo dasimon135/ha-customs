@@ -11,6 +11,7 @@ import logging
 import shutil
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from homeassistant.const import EVENT_STATE_CHANGED, STATE_ON
@@ -190,10 +191,11 @@ class UpdateAuditor:
 
     async def _audit(self, domain: str, audited: Pending) -> None:
         token = self.entry.options.get(CONF_GITHUB_TOKEN) or None
+        folders = {domain: Path(self.hass.config.path("custom_components")) / domain}
         try:
             async with self._lock:
                 report = await self.hass.async_add_executor_job(
-                    logic.audit_update, audited.repo, audited.installed, audited.latest, token)
+                    logic.audit_update, audited.repo, audited.installed, audited.latest, token, folders)
         except (GitError, OSError, ValueError) as exc:
             self._failed(domain, audited, str(exc)[:200])
             return

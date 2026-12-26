@@ -21,6 +21,10 @@ ENTITY = "update.thing_update"
 ISSUE = "risky_update_thing"
 
 
+def folder(hass, domain: str) -> Path:
+    return Path(hass.config.path("custom_components")) / domain
+
+
 def write_integration(hass, domain: str, code: bytes, repo: str = "owner/repo") -> None:
     folder = Path(hass.config.path("custom_components")) / domain
     folder.mkdir(parents=True, exist_ok=True)

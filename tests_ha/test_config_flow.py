@@ -10,7 +10,7 @@ from custom_components.customs.const import (
 )
 from custom_components.customs.updates import STARTUP_DELAY
 
-from .common import issue, report, set_update, settle, started
+from .common import folder, issue, report, set_update, settle, started
 
 
 async def test_user_step_creates_the_entry_with_the_default_threshold(hass):
@@ -73,4 +73,4 @@ async def test_github_token_option_reaches_the_audit(hass, audit, git):
     assert entry.options[CONF_GITHUB_TOKEN] == "tok"
     set_update(hass, latest="v3", url="https://github.com/owner/repo/releases/tag/v3")
     await settle(hass)
-    audit.assert_called_with("owner/repo", "v1", "v3", "tok")
+    audit.assert_called_with("owner/repo", "v1", "v3", "tok", {"thing": folder(hass, "thing")})

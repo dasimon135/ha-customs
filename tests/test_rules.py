@@ -539,3 +539,64 @@ def test_bidirectional_control_line_number_is_python_s(tmp_path):
 ])
 def test_ordinary_right_to_left_text_is_not_flagged(tmp_path, source):
     assert bidi(tmp_path, source) == []
+
+
+def write_init(tmp_path, raw: bytes):
+    root = make(tmp_path)
+    (root / "custom_components" / "demo" / "__init__.py").write_bytes(raw)
+    return root
+
+
+def test_code_hidden_by_an_encoding_cookie_is_read(tmp_path):
+    import ast
+
+    # Python decodes a file as its cookie says: here the escape in the comment is a line break, and what
+    # follows it is code. The premise, parsed and never run:
+    raw = b"# coding: raw_unicode_escape\nimport os\nx = 1  # \\u000aos.system('id')\n"
+    assert "system" in ast.dump(ast.parse(raw))
+    r = scan(write_init(tmp_path, raw))
+    assert {"CODE010", "CODE101"} <= ids(r)
+    assert next(f for f in r.findings if f.rule_id == "CODE101").severity == Severity.HIGH
+
+
+def test_source_in_a_declared_legacy_encoding_is_read(tmp_path):
+    raw = "# -*- coding: latin-1 -*-\nimport os\nname = 'caf\u00e9'\nos.system('id')\n".encode("latin-1")
+    r = scan(write_init(tmp_path, raw))
+    assert "CODE010" in ids(r) and not {"CODE099", "CODE101"} & ids(r)
+
+
+def test_utf8_with_a_bom_and_a_cookie_is_ordinary(tmp_path):
+    raw = b"\xef\xbb\xbf# coding: utf-8\nname = 'caf\xc3\xa9'\n"
+    assert scan(write_init(tmp_path, raw)).score == 0
+
+
+def test_escape_codec_that_changes_nothing_is_not_flagged(tmp_path):
+    raw = b"# coding: raw_unicode_escape\nx = 1\n"
+    assert "CODE101" not in ids(scan(write_init(tmp_path, raw)))
+
+
+@pytest.mark.parametrize("raw", [
+    b"# coding: no-such-codec\nimport os\nos.system('id')\n",  # Python refuses it as well
+    b"import os\nname = 'caf\xe9'\n",  # not UTF-8 and no cookie
+])
+def test_source_that_cannot_be_decoded_is_declared_not_read(tmp_path, raw):
+    assert "CODE099" in ids(scan(write_init(tmp_path, raw)))
+
+
+def test_oversized_source_alone_reaches_the_repair_threshold(tmp_path, monkeypatch):
+    from ha_customs.rules import code as code_rules
+
+    monkeypatch.setattr(code_rules, "MAX_SOURCE_BYTES", 10)
+    r = scan(make(tmp_path, code="import os\nos.system('id')\n"))
+    # Python runs a file of any size: one the audit skipped must not weigh less than what it may hold.
+    assert next(f for f in r.findings if f.rule_id == "CODE099").severity == Severity.HIGH
+
+
+@pytest.mark.parametrize("code", [
+    "import subprocess\nsubprocess.run(['ls'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)\n",
+    "import subprocess\ntry:\n    pass\nexcept subprocess.CalledProcessError:\n    pass\n",
+    "import re\ndef f(compile, pattern):\n    return g(compile, re.compile(pattern))\n",
+])
+def test_ordinary_arguments_are_not_taken_for_dangerous_callables(tmp_path, code):
+    r = scan(make(tmp_path, code=code))
+    assert len([f for f in r.findings if f.rule_id.startswith("CODE0")]) == code.count("subprocess.run(")

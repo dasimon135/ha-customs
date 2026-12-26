@@ -259,11 +259,12 @@ def test_audit_asks_pypi_without_the_github_token(monkeypatch):
         def to_dict(self):
             return {"score": 0}
 
-    def fake_diff(repo, installed, latest, **kwargs):
+    def fake_diff(repo, ref_a, ref_b, **kwargs):
         seen.update(kwargs)
         return Audited()
 
     monkeypatch.setattr(logic, "diff", fake_diff)
     monkeypatch.setattr(logic, "github_fetcher", lambda token: f"fetcher({token})")
-    assert logic.audit_update("o/r", "v1", "v2", "secret") == {"score": 0, "fingerprints": {}}
-    assert seen == {"github_fetch": "fetcher(secret)", "pypi_fetch": "fetcher(None)"}
+    here = {"demo": Path("custom_components/demo")}
+    assert logic.audit_update("o/r", "v1", "v2", "secret", here) == {"score": 0, "fingerprints": {}}
+    assert seen == {"github_fetch": "fetcher(secret)", "pypi_fetch": "fetcher(None)", "installed": here}

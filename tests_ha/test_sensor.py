@@ -9,7 +9,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.customs import async_remove_config_entry_device
 from custom_components.customs.const import CONF_THRESHOLD, DOMAIN
 
-from .common import set_update, settle, started, write_integration
+from .common import folder, set_update, settle, started, write_integration
 
 
 def entity_id(hass, domain: str, kind: str) -> str | None:
@@ -142,5 +142,5 @@ async def test_update_that_can_be_audited_again_is_audited(hass, audit, git):
     await started(hass, url="https://github.com/owner/repo")
     set_update(hass)  # the release URL now names the tag: same versions, auditable
     await settle(hass)
-    audit.assert_called_once_with("owner/repo", "v1", "v2", None)
+    audit.assert_called_once_with("owner/repo", "v1", "v2", None, {"thing": folder(hass, "thing")})
     assert hass.states.get(entity_id(hass, "thing", "update_risk")).attributes["status"] == "audited"
