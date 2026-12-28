@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Customs",
-        "description": "Note les intégrations personnalisées installées et audite chaque mise à jour que HACS propose, avant que vous ne l'installiez. Un score aide à trier, il ne certifie rien."
+        "description": "Note les intégrations personnalisées installées et audite chaque mise à jour que le Marketplace propose, avant que vous ne l'installiez. Un score aide à trier, il ne certifie rien."
       }
     },
     "abort": {
