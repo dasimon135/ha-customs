@@ -1,7 +1,6 @@
 # forum.hacf.fr launch post (French)
 
-> Draft for a new topic in the *Intégration* category, like BlueSight (t/83183). Post it only after
-> v0.3.0 is released: the card and the reviews it describes are not in v0.2.0.
+> The opening post of https://forum.hacf.fr/t/86861, as it stood on 2026-12-28.
 >
 > Screenshot to attach after the "Ce qu'elle fait" section: `images/card_fr.png`. Discourse wants
 > an upload, not a link: drag the file into the editor. Third-party names are greyed out.
@@ -17,7 +16,7 @@
 
 Bonjour à tous 👋
 
-Chaque intégration custom tourne dans le processus de Home Assistant, sans aucun bac à sable : elle peut lire `secrets.yaml`, lancer des programmes ou ouvrir n'importe quelle connexion. HACS, devenu le Marketplace, installe ce que l'auteur a publié, et rien dans Home Assistant ne vous montre ce qu'une mise à jour change dans le code avant de cliquer sur Installer.
+Chaque intégration custom tourne dans le processus de Home Assistant, sans aucun bac à sable : elle peut lire `secrets.yaml`, lancer des programmes ou ouvrir n'importe quelle connexion. Le Marketplace installe ce que l'auteur a publié, et rien dans Home Assistant ne vous montre ce qu'une mise à jour change dans le code avant de cliquer sur Installer.
 
 J'ai écrit une intégration pour regarder ça à votre place. Elle s'appelle **Customs**.
 
@@ -31,6 +30,8 @@ Au-dessus d'un seuil (15 par défaut, réglable), une **réparation** apparaît 
 
 Une **carte de tableau de bord**, en français et en anglais, liste ce qui demande une décision : les mises à jour au-dessus du seuil, puis les intégrations installées à relire une fois. Quand vous en avez lu une, un bouton la marque comme **revue** : elle reste silencieuse tant que ses constats ne changent pas.
 
+![1000071099|292x500](upload://coleYc8ETAejDTBJZMm3kx7kjGk.png)
+
 Elle ne bloque aucune mise à jour et n'installe rien d'elle-même.
 
 ## Ce que ça donne chez moi
@@ -43,7 +44,7 @@ Un score sert à trier, ce n'est pas un certificat de sécurité : un score bas 
 
 ## Installation
 
-Home Assistant 2026.10 ou plus récent. Dans HACS (le Marketplace), ajoutez `https://github.com/dasimon135/ha-customs` comme dépôt personnalisé (catégorie Intégration), installez **Customs**, redémarrez, puis Paramètres → Appareils et services → Ajouter une intégration → Customs. La carte s'enregistre toute seule.
+Home Assistant 2026.10 ou plus récent. Dans Paramètres → Marketplace, ajoutez `https://github.com/dasimon135/ha-customs` comme dépôt personnalisé (catégorie Intégration), installez **Customs**, redémarrez si Home Assistant le demande, puis Paramètres → Appareils et services → Ajouter une intégration → Customs. La carte s'enregistre toute seule.
 
 Il existe aussi une ligne de commande (`pip install ha-customs`) et une action GitHub qui audite chaque release, pour les auteurs d'intégrations.
 

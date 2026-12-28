@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Customs",
-        "description": "Scores the installed custom integrations and audits each update HACS proposes before you install it. A score sorts, it does not certify."
+        "description": "Scores the installed custom integrations and audits each update the Marketplace proposes before you install it. A score sorts, it does not certify."
       }
     },
     "abort": {

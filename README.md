@@ -142,7 +142,7 @@ Settings > Devices & services.
   or ha-customs changed version since. No network involved.
   Its `coverage_complete` attribute is false when part of the code was not read (JavaScript,
   binaries, a file that does not parse): the score only speaks for what was.
-- **Update risk**: when HACS proposes an update of an installed custom integration, the integration
+- **Update risk**: when the Marketplace proposes an update of an installed custom integration, the integration
   runs the equivalent of `ha-customs update` from the installed version to the proposed one. The
   sensor shows the score of what changes. Its `status` attribute reads `none`, `pending`, `audited`,
   `failed` or `not_audited`; `error` gives the cause of a failure and `reason` why an update was not
@@ -194,8 +194,8 @@ What to know:
 - Update audits clone from GitHub with `git`. Home Assistant OS and the container image ship it. On
   an install without git, a Repair says so and only the installed code is scored.
 - GitHub is called without a token (60 requests an hour). The options accept a read-only token,
-  which is only sent to api.github.com. The integration never reads the token HACS holds.
-- Only integrations are audited. HACS also updates cards and themes, which are JavaScript, and
+  which is only sent to api.github.com. The integration never reads the token the Marketplace holds.
+- Only integrations are audited. The Marketplace also updates cards and themes, which are JavaScript, and
   ha-customs analyses Python: auditing them would suggest a safety it does not provide.
   For cards, see [Barkley](#similar-projects).
 - An update is matched to an installed folder through the GitHub URL in its manifest
