@@ -338,6 +338,20 @@ def test_old_archive_that_cannot_be_read_vouches_for_nothing(repo, tmp_path):
     assert "DIFF070" in {f.rule_id for f in r.findings}
 
 
+@pytest.mark.parametrize("broken", ["lookup", "download"])
+def test_old_archive_out_of_reach_fails_the_audit_instead_of_blaming_the_folder(repo, tmp_path, broken):
+    # A rate limit or an outage says nothing about the folder: the audit is retried later, as for any other.
+    repo.release("v2")
+    fetch, get = github({"v1": make_zip(HONEST), "v2": make_zip(HONEST)})
+
+    def limited(_url):
+        raise OSError("rate limited")
+
+    with pytest.raises(OSError, match="v1.*rate limited"):
+        repo.diff(github_repo="o/r", github_fetch=limited if broken == "lookup" else fetch,
+                  fetch_asset=limited if broken == "download" else get, installed=installed_zip(tmp_path, HONEST))
+
+
 def test_old_archive_is_downloaded_once(repo, tmp_path):
     repo.release("v2")
     fetch, get = github({"v1": make_zip(HONEST), "v2": make_zip(HONEST)})

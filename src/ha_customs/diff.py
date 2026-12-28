@@ -289,6 +289,7 @@ def diff(
     `installed` maps a domain to the folder that runs here. `ref_a` is read from the repository today, and a
     tag can be moved, an asset replaced: when a folder is not what `ref_a` installs now, nothing vouches for
     the starting point, and the whole of `ref_b` is scored as for a first release (DIFF070).
+    Raises OSError when the archive `ref_a` installs could not be fetched: the comparison is unknown.
     """
     with tempfile.TemporaryDirectory(prefix="ha-customs-", ignore_cleanup_errors=True) as tmp:
         work = Path(tmp)
@@ -306,6 +307,10 @@ def diff(
         if installed and ref_a:
             if audit_release and github_repo and release.hacs_settings(a).get("zip_release"):
                 old_zip = release.audit(a, github_repo, ref_a, work / "release-a", github_fetch, fetch_asset)
+                # INFO is a lookup that failed (outage, rate limit): it says nothing about the folder, and scoring
+                # everything would be a false alarm. An archive that is missing or bad still vouches for nothing.
+                if failed := next((f for f in old_zip if f.rule_id == "ZIP000" and f.severity == Severity.INFO), None):
+                    raise OSError(f"cannot compare the installed folder with {ref_a}: {failed.message}")
                 unread = any(f.rule_id == "ZIP000" for f in old_zip)
                 expected = {} if unread else _fingerprints(work / "release-a" / "zip")
             else:
